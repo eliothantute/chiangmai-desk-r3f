@@ -1,0 +1,283 @@
+"use client";
+
+import { useFrame } from "@react-three/fiber";
+import { useCallback, useMemo } from "react";
+import * as THREE from "three";
+import OptionalModel from "./OptionalModel";
+import { normalizer } from "@/lib/tuneModel";
+
+// Bol de nouilles procédural, style « low poly réaliste / studio » (aucune texture) — remplace noodles_bowl.glb.
+// Mêmes dimensions que l'ancien bol : Ø ≈ 17 cm au rebord, 8,5 cm de haut, posé à y = 0, centré à l'origine du composant.
+// Les valeurs du brief (nouilles de rayon 0,012…) sont ramenées à l'échelle réelle de la scène (mètres) : nouilles Ø 6 mm.
+const RIM_Y = 0.0845;
+const BROTH_Y = 0.062;
+
+// profil (rayon, hauteur) d'un bol épais : pied annulaire → paroi → rebord arrondi → paroi intérieure → fond
+const PROFILE: [number, number][] = [
+  [0.0, 0.004], [0.03, 0.004], [0.033, 0.0], [0.037, 0.0], [0.038, 0.006],
+  [0.05, 0.012], [0.065, 0.025], [0.077, 0.045], [0.084, 0.065], [0.087, 0.08],
+  [0.0868, 0.0835], [0.0852, 0.0849], [0.0833, 0.0836],
+  [0.081, 0.08], [0.078, 0.064], [0.071, 0.045], [0.058, 0.027], [0.042, 0.016], [0.0, 0.013],
+];
+
+const rng = (seed: number) => () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+
+function useNoodles(count = 10) {
+  return useMemo(() => {
+    const r = rng(42);
+    const geos: THREE.TubeGeometry[] = [];
+    for (let n = 0; n < count; n++) {
+      // une nouille = boucle ondulée qui traverse le bol, posée sur le bouillon et qui en émerge par endroits
+      const pts: THREE.Vector3[] = [];
+      const a0 = r() * Math.PI * 2, turns = 0.8 + r() * 0.9, rad = 0.025 + r() * 0.035;
+      const N = 14;
+      for (let i = 0; i < N; i++) {
+        const t = i / (N - 1);
+        const a = a0 + t * turns * Math.PI * 2;
+        const rr = Math.min(0.068, rad + Math.sin(t * Math.PI * 3 + n) * 0.012 + (r() - 0.5) * 0.008);
+        const y = BROTH_Y + 0.002 + Math.max(0, Math.sin(t * Math.PI * (2 + (n % 3)) + n)) * 0.009 + r() * 0.002;
+        pts.push(new THREE.Vector3(Math.cos(a) * rr, y, Math.sin(a) * rr));
+      }
+      geos.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 64, 0.003, 6, false));
+    }
+    return geos;
+  }, [count]);
+}
+
+// baguette posée sur le rebord : d'un point dans les nouilles vers l'extérieur du bol
+function Chopstick({ from, to, color }: { from: [number, number, number]; to: [number, number, number]; color: string }) {
+  const { pos, quat, len } = useMemo(() => {
+    const a = new THREE.Vector3(...from), b = new THREE.Vector3(...to);
+    const dir = b.clone().sub(a);
+    const len = dir.length();
+    const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+    return { pos: a.clone().add(b).multiplyScalar(0.5), quat, len };
+  }, [from, to]);
+  return (
+    <mesh position={pos} quaternion={quat} castShadow receiveShadow>
+      {/* effilée : pointe (bas du cylindre, côté bol) plus fine que le manche */}
+      <cylinderGeometry args={[0.0034, 0.0017, len, 10]} />
+      <meshStandardMaterial color={color} roughness={0.55} metalness={0} />
+    </mesh>
+  );
+}
+
+// ——— Contenu du ramen Sketchfab (noodles_bowl_sf.glb) posé dans le bol blanc ———
+// Le .glb est d'un seul tenant (bol rouge + contenu). On ne garde que les triangles au-dessus de la paroi
+// (y > CUT_Y) et à l'intérieur du rebord (r < CUT_R) — mesures du modèle optimisé : rebord y ≈ 0,097, r ≈ 0,09.
+const CUT_Y = 0.086, CUT_R = 0.0865;
+// puis on le met à l'échelle du bol blanc (paroi intérieure r ≈ 0,079 au niveau du bouillon) et on l'abaisse :
+// la surface du bouillon du ramen (y ≈ 0,09) arrive à y ≈ 0,069 dans le bol blanc.
+// rotation : bouillon dégagé du côté des baguettes (+x), chashu et œufs de l'autre côté
+const CONTENT_SCALE = 0.91, CONTENT_Y = -0.0135, CONTENT_ROT = 2.4 + Math.PI;
+
+function keepContent(root: THREE.Object3D) {
+  root.updateMatrixWorld(true);
+  const toRoot = new THREE.Matrix4(), inv = new THREE.Matrix4().copy(root.matrixWorld).invert(), v = new THREE.Vector3();
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const g = mesh.geometry, pos = g.attributes.position;
+    toRoot.multiplyMatrices(inv, mesh.matrixWorld);
+    const ok = new Uint8Array(pos.count);
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(toRoot);
+      ok[i] = v.y > CUT_Y && Math.hypot(v.x, v.z) < CUT_R ? 1 : 0;
+    }
+    const src = g.index ? Array.from(g.index.array) : Array.from({ length: pos.count }, (_, i) => i);
+    const kept: number[] = [];
+    for (let t = 0; t < src.length; t += 3)
+      if (ok[src[t]] && ok[src[t + 1]] && ok[src[t + 2]]) kept.push(src[t], src[t + 1], src[t + 2]);
+    g.setIndex(kept);
+  });
+}
+
+// ——— Bouillon réaliste + huile pimentée (rāyu) ———
+// Le découpage du modèle retire sa surface de bouillon (sous CUT_Y) : le bouillon est donc un disque plat à nous,
+// sous les garnitures, avec un shader dédié : base miso-tonkotsu crémeuse (légères marbrures), flaques et gouttes
+// d'huile rouge (Voronoï) avec liseré clair, huile accumulée contre la paroi, paillettes de piment ; vernis (clearcoat)
+// très lisse pour l'aspect luisant, rugosité plus faible sur l'huile. L'huile dérive très lentement (uTime).
+const BROTH_R = 0.0795, RAMEN_BROTH_Y = 0.067;
+const brothUniforms = { uTime: { value: 0 } };
+
+const BROTH_GLSL = /* glsl */ `
+uniform float uTime;
+varying vec2 vBroth;
+float bh21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float bnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+  return mix(mix(bh21(i), bh21(i + vec2(1, 0)), f.x), mix(bh21(i + vec2(0, 1)), bh21(i + 1.), f.x), f.y); }
+float bfbm(vec2 p){ return 0.55 * bnoise(p) + 0.3 * bnoise(p * 2.1 + 5.2) + 0.15 * bnoise(p * 4.3 + 1.3); }
+// gouttes rondes sur une grille de Voronoï : (couverture, liseré)
+vec2 bdrops(vec2 p, float dens){
+  vec2 i = floor(p), f = fract(p); float cov = 0., rim = 0.;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec2 g = vec2(x, y), c = i + g;
+    if (bh21(c + 7.1) > dens) continue;
+    vec2 o = vec2(bh21(c), bh21(c + 1.7)) * 0.8 + 0.1;
+    float r = mix(0.14, 0.42, bh21(c + 3.3));
+    float d = length(g + o - f);
+    float cv = 1. - smoothstep(r - 0.04, r, d);
+    cov = max(cov, cv);
+    rim = max(rim, smoothstep(r - 0.12, r - 0.02, d) * cv);
+  }
+  return vec2(cov, rim);
+}
+`;
+
+function brothMaterial() {
+  const m = new THREE.MeshPhysicalMaterial({ color: "#ffffff", roughness: 0.2, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: 1.1 });
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, brothUniforms);
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec2 vBroth;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvBroth = position.xy;");
+    sh.fragmentShader = sh.fragmentShader
+      .replace("#include <common>", "#include <common>\n" + BROTH_GLSL)
+      .replace(
+        "#include <map_fragment>",
+        /* glsl */ `#include <map_fragment>
+        vec2 q = vBroth + 0.0012 * vec2(sin(uTime * 0.11), cos(uTime * 0.09));
+        float rr = length(vBroth) / ${BROTH_R.toFixed(4)};
+        // base : bouillon crémeux miso-tonkotsu (couleurs linéaires), marbrures de gras émulsionné
+        float m1 = bfbm(q * 70.);
+        vec3 broth = mix(vec3(0.20, 0.075, 0.022), vec3(0.40, 0.19, 0.07), smoothstep(0.25, 0.8, m1));
+        broth = mix(broth, vec3(0.52, 0.30, 0.13), smoothstep(0.7, 0.9, bfbm(q * 110. + 9.)) * 0.45);
+        // huile : flaques (bruit) + grosses et petites gouttes + anneau contre la paroi
+        float pools = smoothstep(0.54, 0.66, bfbm(q * 40. + 3.));
+        vec2 d1 = bdrops(q * 120., 0.42);
+        vec2 d2 = bdrops(q * 290. + 3.7, 0.3);
+        float edge = smoothstep(0.86, 0.99, rr) * (0.6 + 0.4 * bnoise(q * 300.));
+        float oil = clamp(max(max(pools, edge), max(d1.x, d2.x * 0.85)), 0., 1.);
+        float rim = max(d1.y, d2.y);
+        vec3 oilCol = mix(vec3(0.30, 0.025, 0.004), vec3(0.55, 0.075, 0.008), bnoise(q * 200.));
+        oilCol += rim * vec3(0.2, 0.07, 0.01);
+        // paillettes de piment et graines de sésame dans l'huile
+        float cell = bh21(floor(q * 1500.));
+        oilCol = mix(oilCol, vec3(0.12, 0.012, 0.006), step(0.985, cell) * oil);
+        broth = mix(broth, vec3(0.85, 0.75, 0.55), step(0.9993, bh21(floor(q * 700.) + 4.)));
+        diffuseColor.rgb = mix(broth, oilCol, oil * 0.92);
+        float gOil = oil;`
+      )
+      .replace(
+        "#include <roughnessmap_fragment>",
+        `#include <roughnessmap_fragment>
+        roughnessFactor = mix(0.22, 0.04, gOil);`
+      );
+  };
+  m.customProgramCacheKey = () => "ramen-broth";
+  return m;
+}
+
+function Broth() {
+  const mat = useMemo(brothMaterial, []);
+  useFrame((st) => { brothUniforms.uTime.value = st.clock.elapsedTime; });
+  return (
+    <mesh position={[0, RAMEN_BROTH_Y, 0]} rotation={[-Math.PI / 2, 0, 0]} material={mat} receiveShadow>
+      <circleGeometry args={[BROTH_R, 64]} />
+    </mesh>
+  );
+}
+
+function RamenContent() {
+  const onLoad = useCallback((sc: THREE.Group) => {
+    keepContent(sc);
+    normalizer("food")(sc);
+    sc.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+      if (!m?.isMeshStandardMaterial) return;
+      m.roughness = 0.45; // garnitures légèrement humides
+      m.envMapIntensity = 0.6;
+    });
+  }, []);
+  return (
+    <group position={[0, CONTENT_Y, 0]} rotation={[0, CONTENT_ROT, 0]} scale={CONTENT_SCALE}>
+      <OptionalModel name="noodles_bowl_sf" onLoad={onLoad} />
+    </group>
+  );
+}
+
+// baguettes posées sur le rebord (côté +x), pointes plantées dans les nouilles
+export function Chopsticks() {
+  return (
+    <>
+      {/* pointes ≈ 6 mm sous la surface du bouillon (y ≈ 0,069), appui sur le rebord (y 0,085) */}
+      <Chopstick from={[0.0, 0.063, 0.014]} to={[0.2, 0.121, 0.03]} color="#991b1b" />
+      <Chopstick from={[0.006, 0.062, -0.004]} to={[0.2, 0.119, 0.01]} color="#991b1b" />
+    </>
+  );
+}
+
+// bol blanc procédural + contenu du ramen Sketchfab + baguettes
+export function RamenBowl() {
+  const lathe = useMemo(() => PROFILE.map(([x, y]) => new THREE.Vector2(x, y)), []);
+  return (
+    <group>
+      <mesh castShadow receiveShadow>
+        <latheGeometry args={[lathe, 48]} />
+        <meshStandardMaterial color="#f3efe6" roughness={0.65} metalness={0} side={THREE.DoubleSide} />
+      </mesh>
+      <mesh position={[0, RIM_Y, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[0.0851, 0.0011, 6, 48]} />
+        <meshStandardMaterial color="#2b2d31" roughness={0.5} metalness={0} />
+      </mesh>
+      <Broth />
+      <RamenContent />
+      <Chopsticks />
+    </group>
+  );
+}
+
+export default function NoodlesBowl() {
+  const lathe = useMemo(() => PROFILE.map(([x, y]) => new THREE.Vector2(x, y)), []);
+  const noodles = useNoodles(10);
+  return (
+    <group>
+      {/* bol en céramique crème + liseré anthracite sur le rebord */}
+      <mesh castShadow receiveShadow>
+        <latheGeometry args={[lathe, 32]} />
+        <meshStandardMaterial color="#f3efe6" roughness={0.65} metalness={0} side={THREE.DoubleSide} />
+      </mesh>
+      <mesh position={[0, RIM_Y, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[0.0851, 0.0011, 6, 48]} />
+        <meshStandardMaterial color="#2b2d31" roughness={0.5} metalness={0} />
+      </mesh>
+
+      {/* bouillon */}
+      <mesh position={[0, BROTH_Y, 0]} receiveShadow>
+        <cylinderGeometry args={[0.0772, 0.0772, 0.002, 32]} />
+        <meshStandardMaterial color="#c87d4b" roughness={0.25} metalness={0} />
+      </mesh>
+
+      {/* nouilles */}
+      {noodles.map((g, i) => (
+        <mesh key={i} geometry={g} castShadow receiveShadow>
+          <meshStandardMaterial color="#f4d58d" roughness={0.72} metalness={0} />
+        </mesh>
+      ))}
+
+      {/* toppings : 2 demi-œufs, ciboulette */}
+      {[[-0.03, 0.022, 0.4], [-0.012, 0.042, -0.3]].map(([x, z, ry], i) => (
+        <group key={i} position={[x, BROTH_Y + 0.004, z]} rotation={[0, ry, 0.12]}>
+          <mesh castShadow receiveShadow>
+            <cylinderGeometry args={[0.016, 0.017, 0.007, 20]} />
+            <meshStandardMaterial color="#faf8f5" roughness={0.5} metalness={0} />
+          </mesh>
+          <mesh position={[0, 0.0035, 0]} scale={[1, 0.45, 1]}>
+            <sphereGeometry args={[0.0095, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2]} />
+            <meshStandardMaterial color="#f59e0b" roughness={0.4} metalness={0} />
+          </mesh>
+        </group>
+      ))}
+      {[[0.025, -0.02], [0.034, -0.008], [0.018, -0.032], [-0.04, -0.025]].map(([x, z], i) => (
+        <mesh key={i} position={[x, BROTH_Y + 0.0095, z]} rotation={[Math.PI / 2 + (i % 2) * 0.3, 0, i]}>
+          <torusGeometry args={[0.0042, 0.0013, 6, 14]} />
+          <meshStandardMaterial color="#4d7c0f" roughness={0.8} metalness={0} />
+        </mesh>
+      ))}
+
+      {/* baguettes laquées posées en diagonale sur le rebord, vers l'extérieur (+x) */}
+      <Chopstick from={[-0.025, 0.07, 0.004]} to={[0.2, 0.113, 0.02]} color="#991b1b" />
+      <Chopstick from={[-0.02, 0.069, -0.01]} to={[0.2, 0.11, -0.004]} color="#991b1b" />
+    </group>
+  );
+}

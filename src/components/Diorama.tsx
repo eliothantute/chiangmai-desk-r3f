@@ -1,0 +1,110 @@
+"use client";
+
+import gsap from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
+import Lenis from "lenis";
+import dynamic from "next/dynamic";
+import { useEffect, useRef, useState } from "react";
+import { GRAB_CHANGED, deskCursor, notebook, scroll } from "@/lib/scroll";
+import { CLOSE_NOTEBOOK, OPEN_NOTEBOOK } from "@/lib/notebook";
+import { CLOSE_SITE, OPEN_SITE, PROJECTS } from "@/lib/projects";
+
+const DioramaScene = dynamic(() => import("./DioramaScene"), { ssr: false });
+
+
+export default function Diorama() {
+  const container = useRef<HTMLDivElement>(null);
+  const [nbOpen, setNbOpen] = useState(false);
+  const [siteIdx, setSiteIdx] = useState(-1);
+  const [grabbed, setGrabbed] = useState(false);
+
+  useEffect(() => {
+    gsap.registerPlugin(ScrollTrigger);
+    const lenis = new Lenis({ lerp: 0.09, smoothWheel: true });
+    lenis.on("scroll", ScrollTrigger.update);
+    const tick = (time: number) => lenis.raf(time * 1000);
+    gsap.ticker.add(tick);
+    gsap.ticker.lagSmoothing(0);
+
+    // carnet : ouvert = scroll figé, caméra sur la page (CameraRig) ; Échap / clic sur la page / bouton pour refermer
+    const open = () => { notebook.open = true; setNbOpen(true); lenis.stop(); };
+    const close = () => { notebook.open = false; setNbOpen(false); lenis.start(); document.body.style.cursor = ""; };
+    // site en direct sur l'écran : même principe (scroll figé, caméra face à l'écran)
+    const openSite = (e: Event) => { setSiteIdx((e as CustomEvent<number>).detail); lenis.stop(); };
+    const closeSite = () => { setSiteIdx(-1); lenis.start(); };
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (notebook.open) close();
+      else window.dispatchEvent(new Event(CLOSE_SITE));
+    };
+    window.addEventListener(OPEN_NOTEBOOK, open);
+    window.addEventListener(CLOSE_NOTEBOOK, close);
+    const grab = () => setGrabbed(deskCursor.grabbed);
+    window.addEventListener(GRAB_CHANGED, grab);
+    window.addEventListener(OPEN_SITE, openSite);
+    window.addEventListener(CLOSE_SITE, closeSite);
+    window.addEventListener("keydown", key);
+
+    const st = ScrollTrigger.create({
+      trigger: container.current,
+      start: "top top",
+      end: "bottom bottom",
+      onUpdate: (self) => {
+        scroll.progress = self.progress;
+      },
+    });
+    return () => {
+      window.removeEventListener(OPEN_NOTEBOOK, open);
+      window.removeEventListener(CLOSE_NOTEBOOK, close);
+      window.removeEventListener(GRAB_CHANGED, grab);
+      window.removeEventListener(OPEN_SITE, openSite);
+      window.removeEventListener(CLOSE_SITE, closeSite);
+      window.removeEventListener("keydown", key);
+      notebook.open = false;
+      st.kill();
+      gsap.ticker.remove(tick);
+      lenis.destroy();
+      scroll.progress = 0;
+    };
+  }, []);
+
+  return (
+    <div ref={container} className="relative" style={{ height: "700vh" }}>
+      <div className="fixed inset-0">
+        <DioramaScene />
+      </div>
+
+      <button
+        onClick={() => window.dispatchEvent(new Event(CLOSE_NOTEBOOK))}
+        className={`fixed right-6 top-6 z-20 rounded-full border border-zinc-900/30 bg-[#eae6df]/70 px-4 py-2 font-mono text-xs uppercase tracking-wider text-zinc-900 backdrop-blur transition hover:bg-zinc-900 hover:text-white ${nbOpen ? "opacity-100" : "pointer-events-none opacity-0"}`}
+      >
+        Fermer le carnet ✕
+      </button>
+
+      {/* souris saisie : rappel discret */}
+      <div className={`pointer-events-none fixed bottom-6 left-1/2 z-20 -translate-x-1/2 rounded-full border border-zinc-900/20 bg-[#eae6df]/80 px-4 py-2 font-mono text-xs uppercase tracking-wider text-zinc-900 backdrop-blur transition ${grabbed ? "opacity-100" : "opacity-0"}`}>
+        Souris en main — clique pour agir · Échap pour la lâcher
+      </div>
+
+      {/* site en direct : retour à la liste + ouverture dans un vrai onglet */}
+      <div className={`fixed right-6 top-6 z-20 flex gap-2 transition ${siteIdx >= 0 ? "opacity-100" : "pointer-events-none opacity-0"}`}>
+        {siteIdx >= 0 && (
+          <a
+            href={PROJECTS[siteIdx].href}
+            target="_blank"
+            rel="noopener"
+            className="rounded-full border border-zinc-900/30 bg-[#eae6df]/70 px-4 py-2 font-mono text-xs uppercase tracking-wider text-zinc-900 backdrop-blur transition hover:bg-zinc-900 hover:text-white"
+          >
+            Ouvrir {PROJECTS[siteIdx].name} ↗
+          </a>
+        )}
+        <button
+          onClick={() => window.dispatchEvent(new Event(CLOSE_SITE))}
+          className="rounded-full border border-zinc-900/30 bg-[#eae6df]/70 px-4 py-2 font-mono text-xs uppercase tracking-wider text-zinc-900 backdrop-blur transition hover:bg-zinc-900 hover:text-white"
+        >
+          Retour ✕
+        </button>
+      </div>
+    </div>
+  );
+}

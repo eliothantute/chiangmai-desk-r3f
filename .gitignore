@@ -1,0 +1,22 @@
+# dépendances / build
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+
+# système / éditeur
+.DS_Store
+*.blend1
+
+# env
+.env*
+
+# sources 3D brutes (jusqu'à 180 Mo par fichier, > limite GitHub) : régénérer public/models/glb via `npm run optimize`
+models_src/
+
+# photos de référence personnelles (métadonnées EXIF)
+brief/*.JPG
+
+# téléchargement Sketchfab brut, remplacé par public/models/glb/noodles_bowl_sf.glb
+public/models/glb/noodles_bowl_sketchfab/

@@ -1,0 +1,77 @@
+"use client";
+
+import { useFrame, useThree } from "@react-three/fiber";
+import { useMemo } from "react";
+import * as THREE from "three";
+import { NOTEBOOK_FOCUS, NOTEBOOK_POSE, sampleCamera } from "@/lib/cameraKeyframes";
+import { focus, notebook, scroll, site } from "@/lib/scroll";
+
+// Caméra pilotée par le scroll : interpole entre les keyframes des 4 chapitres, avec amortissement
+// (le scroll Lenis est déjà lissé ; l'amortissement ici lisse les à-coups de ScrollTrigger).
+const Y = new THREE.Vector3(0, 1, 0);
+const nbOff = new THREE.Vector3(), nbPos = new THREE.Vector3(), nbTarget = new THREE.Vector3();
+// site en direct : face à l'écran (centre de la dalle + 0,34 m le long de sa normale (0, 0.31, 0.95))
+const SITE_TARGET = new THREE.Vector3(0, 0.122, -0.24);
+const SITE_POS = SITE_TARGET.clone().add(new THREE.Vector3(0, 0.309, 0.951).multiplyScalar(0.34));
+
+export default function CameraRig() {
+  const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
+  const s = useMemo(
+    () => ({ p: 0, pos: new THREE.Vector3(), target: new THREE.Vector3(), look: new THREE.Vector3() }),
+    []
+  );
+
+  useFrame((state, dt) => {
+    s.p += (scroll.progress - s.p) * (1 - Math.exp(-dt * 7));
+    // fenêtre plus étroite que 16:9 : on garde le champ HORIZONTAL des keyframes (sinon les objets au bord de la table
+    // — ventilateur, PQ — sortent du cadre), plafonné pour ne pas déformer en portrait
+    const fov = widenForAspect(sampleCamera(s.p, s.pos, s.target), state.size.width / state.size.height);
+
+    // léger parallaxe selon la souris (désactivé en plan serré pour ne pas faire bouger l'écran)
+    const k = THREE.MathUtils.smoothstep(s.p, 0.2, 0.4) * 0.03;
+    s.pos.x += state.pointer.x * k;
+    s.pos.y += state.pointer.y * k * 0.6;
+
+    // carnet ouvert : vol vers une vue penchée sur la double page (NOTEBOOK_FOCUS = spirale)
+    notebook.e = THREE.MathUtils.damp(notebook.e, notebook.open ? 1 : 0, 3.2, dt);
+    if (notebook.e > 0.001) {
+      const e = THREE.MathUtils.smootherstep(notebook.e, 0, 1);
+      const yaw = NOTEBOOK_POSE.rotationY;
+      const off = nbOff.set(0, 0.42, 0.24).applyAxisAngle(Y, yaw); // penché au-dessus du carnet, comme pour le lire
+      s.pos.lerp(nbPos.set(...NOTEBOOK_FOCUS).add(off), e);
+      s.target.lerp(nbTarget.set(...NOTEBOOK_FOCUS), e);
+      s.look.lerp(s.target, e); // pas de retard de visée pendant le vol
+    }
+
+    // site ouvert sur l'écran : la caméra se place face à la dalle pour pouvoir naviguer dans le site
+    site.e = THREE.MathUtils.damp(site.e, site.index >= 0 ? 1 : 0, 3.2, dt);
+    if (site.e > 0.001) {
+      const e = THREE.MathUtils.smootherstep(site.e, 0, 1);
+      s.pos.lerp(SITE_POS, e);
+      s.target.lerp(SITE_TARGET, e);
+      s.look.lerp(s.target, e);
+    }
+
+    // dev uniquement : caméra libre pour les captures de contrôle (window.__cam = { pos, target, fov })
+    const dbg = process.env.NODE_ENV !== "production" ? (globalThis as { __cam?: { pos: number[]; target: number[]; fov: number } }).__cam : undefined;
+    if (dbg) { camera.position.fromArray(dbg.pos); camera.lookAt(new THREE.Vector3().fromArray(dbg.target)); focus.fromArray(dbg.target); camera.fov = dbg.fov; camera.updateProjectionMatrix(); return; }
+    camera.position.copy(s.pos);
+    s.look.lerp(s.target, 1 - Math.exp(-dt * 12));
+    camera.lookAt(s.look);
+    focus.copy(s.look);
+    let f = THREE.MathUtils.lerp(fov, 36, THREE.MathUtils.smootherstep(notebook.e, 0, 1));
+    f = THREE.MathUtils.lerp(f, 34, THREE.MathUtils.smootherstep(site.e, 0, 1));
+    if (Math.abs(camera.fov - f) > 1e-3) {
+      camera.fov = f;
+      camera.updateProjectionMatrix();
+    }
+  });
+  return null;
+}
+
+const REF_ASPECT = 16 / 9;
+function widenForAspect(vfov: number, aspect: number) {
+  if (aspect >= REF_ASPECT) return vfov;
+  const t = Math.tan(THREE.MathUtils.degToRad(vfov) / 2) * (REF_ASPECT / aspect);
+  return Math.min(THREE.MathUtils.radToDeg(2 * Math.atan(t)), 72);
+}

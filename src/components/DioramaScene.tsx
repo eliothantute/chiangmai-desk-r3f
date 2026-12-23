@@ -1,0 +1,163 @@
+"use client";
+
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { ContactShadows, Environment, Lightformer, PerformanceMonitor, RoundedBox } from "@react-three/drei";
+import { useLayoutEffect, useRef, useState } from "react";
+import * as THREE from "three";
+import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLightUniformsLib.js";
+import CameraRig from "./CameraRig";
+import Effects from "./Effects";
+import OptionalModel from "./OptionalModel";
+import Notebook from "./Notebook";
+import { KeyCard, Leaflet } from "./Props";
+import ScreenSite from "./ScreenSite";
+import ScreenUI from "./ScreenUI";
+import { MiniFan } from "./MiniFan";
+import { Mouse } from "./Mouse";
+import { PocariBottle } from "./PocariBottle";
+import { ToiletPaper } from "./ToiletPaper";
+import { RamenBowl } from "./NoodlesBowl";
+import Steam from "./Steam";
+import { PLACEMENT, POCARI_TARGET, TABLE_POSE } from "@/lib/cameraKeyframes";
+import { normalizer } from "@/lib/tuneModel";
+import { attachScreenVideo } from "@/lib/screenVideo";
+
+// Rendu « studio » clair (jour). Toutes les valeurs d'ambiance sont ici pour pouvoir basculer vers un futur mode « Nuit Chiang Mai ».
+// La scène est en mètres réels (table 1,24 m) : les distances (fog, lumière, ombres) sont à l'échelle de la scène.
+export const SCENE_CONFIG = {
+  background: "#eae6df",
+  fogNear: 3, // ≈ 10/24 d'une scène 3,4× plus grande, ramené à l'échelle réelle
+  fogFar: 7,
+  fov: 34,
+  exposure: 1.05,
+  ambientIntensity: 0.15,
+  hemisphereIntensity: 0.9,
+  dirLightIntensity: 1.8,
+  envIntensity: 0.55,
+  contactShadowOpacity: 0.55,
+  tableColor: "#e6dfd5",
+  screenGlow: 0.9, // halo de l'écran du MacBook sur la table
+} as const;
+
+// Halo de l'écran : le MacBook est la source de lumière « froide » de la scène (rebond bleu/rose sur clavier, carnet, bouteille).
+// Position/normale de la dalle : voir cameraKeyframes.ts (centre ≈ (0, 0.114, -0.237), normale ≈ (0, 0.31, 0.95)).
+function ScreenGlow() {
+  const ref = useRef<THREE.RectAreaLight>(null);
+  useLayoutEffect(() => {
+    RectAreaLightUniformsLib.init();
+  }, []);
+  useLayoutEffect(() => {
+    ref.current?.lookAt(0, 0.114 + 0.31, -0.237 + 0.95);
+  }, []);
+  return <rectAreaLight ref={ref} position={[0, 0.114, -0.232]} args={["#d9defa", SCENE_CONFIG.screenGlow, 0.27, 0.17]} />;
+}
+
+// Le composer de post-traitement met renderer.autoClear à false : ContactShadows rend alors sa carte de profondeur
+// sans l'effacer, et les ombres des objets qui bougent (la souris) restent imprimées en pointillés. On réactive
+// l'effacement juste pour ContactShadows (les useFrame de même priorité s'exécutent dans l'ordre de montage).
+const autoClearState = { prev: false };
+function AutoClear({ on }: { on: boolean }) {
+  const gl = useThree((st) => st.gl);
+  useFrame(() => {
+    if (on) { autoClearState.prev = gl.autoClear; gl.autoClear = true; }
+    else gl.autoClear = autoClearState.prev;
+  });
+  return null;
+}
+
+function Scene({ quality }: { quality: 0 | 1 | 2 }) {
+  const bowl = PLACEMENT.bowl;
+  return (
+    <>
+      {/* fond studio doux + brouillard assorti (remplace le dôme sombre et le mur en lattes) */}
+      <color attach="background" args={[SCENE_CONFIG.background]} />
+      <fog attach="fog" args={[SCENE_CONFIG.background, SCENE_CONFIG.fogNear, SCENE_CONFIG.fogFar]} />
+
+      {/* éclairage studio : ciel/sol doux + clé chaude qui porte les ombres */}
+      <ambientLight intensity={SCENE_CONFIG.ambientIntensity} />
+      <hemisphereLight args={["#f0f9ff", "#e7e5e4", SCENE_CONFIG.hemisphereIntensity]} />
+      <directionalLight
+        position={[1.2, 2.1, 1.5]}
+        intensity={SCENE_CONFIG.dirLightIntensity}
+        color="#fff5e6"
+        castShadow
+        shadow-mapSize={[2048, 2048]}
+        shadow-radius={3}
+        shadow-bias={-0.0001}
+        shadow-normalBias={0.002}
+        shadow-camera-left={-0.9}
+        shadow-camera-right={0.9}
+        shadow-camera-top={0.9}
+        shadow-camera-bottom={-0.9}
+        shadow-camera-near={0.5}
+        shadow-camera-far={5}
+      />
+      <ScreenGlow />
+      <Environment resolution={256} frames={1} environmentIntensity={SCENE_CONFIG.envIntensity}>
+        <Lightformer intensity={2} position={[0, 5, 1]} rotation-x={Math.PI / 2} scale={[10, 5, 1]} color="#ffffff" />
+        <Lightformer intensity={1.5} position={[-5, 2, -2]} rotation-y={Math.PI / 2} scale={[8, 4, 1]} color="#dbeafe" />
+      </Environment>
+
+      {/* plateau : bloc arrondi propre (remplace le verre à motif qui scintillait) ; dessus à y = 0 */}
+      <group position={TABLE_POSE.position} rotation={[0, TABLE_POSE.rotationY, 0]}>
+        <RoundedBox args={[1.24, 0.04, 0.79 * TABLE_POSE.depthScale]} radius={0.012} smoothness={4} position={[0, -0.02, 0]} castShadow receiveShadow>
+          <meshStandardMaterial color={SCENE_CONFIG.tableColor} roughness={0.85} metalness={0} />
+        </RoundedBox>
+      </group>
+      <OptionalModel name="macbook" onLoad={(sc) => { normalizer("macbook")(sc); attachScreenVideo(sc); }} />
+      <ScreenUI />
+      <ScreenSite />
+      <KeyCard />
+      <Leaflet />
+      {/* carnet Campus : fermé, s'ouvre au clic (couverture sur charnière) */}
+      <Notebook />
+      {/* bouteille Pocari procédurale, étiquette tournée vers la caméra de la photo */}
+      <PocariBottle position={POCARI_TARGET} rotation={[0, 0.1, 0]} />
+      <ToiletPaper />
+      <group position={bowl.position} rotation={[0, bowl.rotationY, 0]} scale={bowl.scale ?? 1}>
+        {/* bol blanc procédural garni du contenu du ramen Sketchfab (noodles_bowl_sf.glb) + baguettes */}
+        <group position={[-0.049, 0, 0]}>
+          <RamenBowl />
+        </group>
+        <group position={[-0.049, 0.07, 0]}>
+          <Steam count={18} radius={0.045} height={0.12} intensity={0.5} />
+        </group>
+      </group>
+      <group position={PLACEMENT.bag.position} rotation={[0, PLACEMENT.bag.rotationY, 0]} scale={PLACEMENT.bag.scale ?? 1}>
+        <OptionalModel name="lays_bag" onLoad={normalizer("food")} />
+      </group>
+      {/* souris procédurale interactive : axe long orienté comme sur la photo (boutons vers l'arrière) */}
+      <MiniFan />
+      <Mouse position={PLACEMENT.mouse.position} rotation={[0, PLACEMENT.mouse.rotationY - Math.PI / 2, 0]} />
+      <OptionalModel name="mini_figurine" {...PLACEMENT.figurine} onLoad={normalizer("figurine")} placeholder={{ size: [0.035, 0.045, 0.035], color: "#c9a27a" }} />
+
+      {/* ombres de contact douces sous chaque objet (en plus de l'ombre portée de la clé) */}
+      <AutoClear on />
+      <ContactShadows position={[0, 0.002, 0]} scale={3.5} far={0.4} blur={1.8} opacity={SCENE_CONFIG.contactShadowOpacity} color="#1e1b18" resolution={1024} />
+      <AutoClear on={false} />
+
+      <CameraRig />
+      <Effects quality={quality} />
+    </>
+  );
+}
+
+export default function DioramaScene() {
+  // ?q=0|1|2 force un niveau de qualité (debug / comparaison)
+  const [quality, setQuality] = useState<0 | 1 | 2>(() => {
+    const forced = new URLSearchParams(location.search).get("q");
+    if (forced === "0" || forced === "1" || forced === "2") return Number(forced) as 0 | 1 | 2;
+    return matchMedia("(pointer: coarse)").matches ? 1 : 2;
+  });
+  return (
+    <Canvas
+      shadows="percentage"
+      dpr={[1, 2]}
+      gl={{ antialias: true, powerPreference: "high-performance", toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: SCENE_CONFIG.exposure }}
+      camera={{ fov: SCENE_CONFIG.fov, near: 0.02, far: 10, position: [0, 0.2, 0.09] }} // position réelle : CameraRig (scroll)
+    >
+      <PerformanceMonitor flipflops={3} onDecline={() => setQuality((q) => (Math.max(0, q - 1) as 0 | 1 | 2))} />
+      <Scene quality={quality} />
+    </Canvas>
+  );
+}
