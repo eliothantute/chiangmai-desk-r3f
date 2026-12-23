@@ -62,93 +62,43 @@ function useNoodleGeometry() {
   }, []);
 }
 
-// ——— chashu : tranche fine de poitrine roulée, braisée puis passée au chalumeau ———
-// Contour irrégulier (légèrement ovale, bosselé) partagé par la géométrie ET la texture : la croûte suit le vrai bord.
-// La tranche est souple : elle retombe sur les côtés (drapée sur les nouilles) et s'amincit vers le bord.
-const SLICE_R = 0.027, SLICE_OVAL = 0.84, SLICE_UV = 2.2; // la texture couvre ±1,1 R
-const edgeR = (th: number, sd: number) => 1 + 0.05 * Math.sin(3 * th + sd) + 0.035 * Math.sin(7 * th + 2 * sd) + 0.018 * Math.sin(13 * th + sd * 3);
-
-function chashuTexture(sd: number) {
-  return canvasTex(512, (g, s) => {
-    const img = g.createImageData(s, s), d = img.data, r = rng(3 + Math.round(sd * 10));
-    // bruit de valeur lissé (pour déformer les couches et marbrer le maigre)
-    const N = 64, tbl = new Float32Array(N * N).map(() => r());
-    const vn = (x: number, y: number) => {
-      const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
-      const at = (i: number, j: number) => tbl[(((j % N) + N) % N) * N + (((i % N) + N) % N)];
-      return (at(xi, yi) * (1 - ux) + at(xi + 1, yi) * ux) * (1 - uy) + (at(xi, yi + 1) * (1 - ux) + at(xi + 1, yi + 1) * ux) * uy;
-    };
-    for (let py = 0; py < s; py++) for (let px = 0; px < s; px++) {
-      const i = (py * s + px) * 4;
-      const x = (px / s - 0.5) * SLICE_UV, z = ((1 - py / s) - 0.5) * SLICE_UV; // flipY de CanvasTexture
-      const zx = z / SLICE_OVAL, th = Math.atan2(zx, x), rr = Math.hypot(x, zx) / edgeR(th, sd);
-      if (rr > 1.02) { d[i] = 70; d[i + 1] = 32; d[i + 2] = 14; d[i + 3] = 255; continue; }
-      // couches roulées : spirale lâche (≈ 2,4 tours) fortement déformée → marbrure organique
-      const w1 = vn(px / 40, py / 40), w2 = vn(px / 14 + 9, py / 14 + 3);
-      const band = (((rr * 2.6 - th / (Math.PI * 2) * 0.35 + 0.4 * w1 + 0.1 * w2) % 1) + 1) % 1; // couches quasi concentriques
-      const width = 0.12 + 0.14 * vn(px / 60 + 4, py / 60);
-      let fat = 1 - smooth(width - 0.06, width + 0.04, band);
-      fat = Math.max(fat, smooth(0.78, 0.9, vn(px / 9 + 30, py / 9)) * 0.55); // petites veines de gras
-      // maigre braisé : brun rosé, fibres dans un sens (grain de la viande)
-      const fib = vn(px / 3 + 50, py / 22) - 0.5;
-      const lean = [168 + fib * 36 - 26 * rr, 106 + fib * 24 - 20 * rr, 74 + fib * 16 - 14 * rr];
-      const fatC = [232, 208, 172];
-      let col = lean.map((v, k) => v + (fatC[k] - v) * fat * 0.5);
-      // croûte au tare (acajou) + brûlures du chalumeau près du bord
-      const crust = smooth(0.86, 0.98, rr + 0.04 * (w2 - 0.5));
-      col = col.map((v, k) => v + ([78, 34, 14][k] - v) * crust * 0.9);
-      const char = smooth(0.72, 0.86, vn(px / 7 + 80, py / 7 + 20)) * smooth(0.7, 0.95, rr);
-      col = col.map((v, k) => v + ([28, 13, 7][k] - v) * char * 0.6);
-      d[i] = col[0]; d[i + 1] = col[1]; d[i + 2] = col[2]; d[i + 3] = 255;
-    }
-    g.putImageData(img, 0, 0);
-  });
-}
-
-function chashuGeometry(sd: number) {
-  const SEG = 72, RINGS = 10, H = 0.0042;
-  const pos: number[] = [], uv: number[] = [], idx: number[] = [];
-  const drape = (x: number, z: number) => -3.2 * x * x - 1.2 * z * z + 0.0005 * Math.sin(x * 160 + sd) * Math.sin(z * 130);
-  const ring = (top: boolean) => {
-    const base = pos.length / 3;
-    for (let i = 0; i <= RINGS; i++) {
-      const f = i / RINGS, thick = H * (1 - 0.45 * f * f) * 0.5;
-      for (let j = 0; j < SEG; j++) {
-        const th = (j / SEG) * Math.PI * 2, rad = f * SLICE_R * edgeR(th, sd);
-        const x = Math.cos(th) * rad, z = Math.sin(th) * rad * SLICE_OVAL;
-        pos.push(x, drape(x, z) + (top ? thick : -thick), z);
-        uv.push(x / (SLICE_R * SLICE_UV) + 0.5, z / (SLICE_R * SLICE_UV) + 0.5);
-      }
-    }
-    for (let i = 0; i < RINGS; i++) for (let j = 0; j < SEG; j++) {
-      const a = base + i * SEG + j, b = base + i * SEG + ((j + 1) % SEG), c = a + SEG, e = b + SEG;
-      if (top) idx.push(a, c, b, b, c, e); else idx.push(a, b, c, b, e, c);
-    }
-    return base;
-  };
-  const t0 = ring(true), b0 = ring(false);
-  const capCount = idx.length;
-  for (let j = 0; j < SEG; j++) { // tranche (bord)
-    const a = t0 + RINGS * SEG + j, b = t0 + RINGS * SEG + ((j + 1) % SEG), c = b0 + RINGS * SEG + j, e = b0 + RINGS * SEG + ((j + 1) % SEG);
-    idx.push(a, b, c, b, e, c);
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
-  geo.setIndex(idx);
-  geo.addGroup(0, capCount, 1);
-  geo.addGroup(capCount, idx.length - capCount, 0);
-  geo.computeVertexNormals();
-  return geo;
-}
-
+// ——— chashu : tranche de poitrine roulée (spirale de gras, croûte caramélisée), légèrement bombée ———
 function useChashu() {
   return useMemo(() => {
-    const side = new THREE.MeshPhysicalMaterial({ color: "#4e2412", roughness: 0.32, clearcoat: 0.9, clearcoatRoughness: 0.12 });
-    return [1.3, 4.1].map((sd) => {
-      const top = new THREE.MeshPhysicalMaterial({ map: chashuTexture(sd), roughness: 0.38, clearcoat: 0.7, clearcoatRoughness: 0.16 }); // tare luisant
-      return { geo: chashuGeometry(sd), mats: [side, top] };
+    // coupe d'une poitrine roulée : bandes en spirale de maigre (rose-brun) et de gras (crème translucide), d'épaisseur
+    // irrégulière, croûte caramélisée au tare sur le pourtour — calculée pixel par pixel
+    const cap = canvasTex(512, (g, s) => {
+      const img = g.createImageData(s, s), d = img.data, c = s / 2, r = rng(3);
+      const n2 = (x: number, y: number) => Math.sin(x * 0.045 + Math.sin(y * 0.03) * 2) * 0.5 + Math.sin(y * 0.06 + x * 0.02) * 0.5;
+      const grain = new Float32Array(s * s).map(() => r());
+      for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) {
+        const dx = x - c, dy = y - c, rr = Math.hypot(dx, dy) / c, i = (y * s + x) * 4;
+        if (rr > 1) { d[i + 3] = 0; continue; }
+        const th = Math.atan2(dy, dx);
+        // spirale (≈ 3,3 tours) déformée par un bruit lent : couches irrégulières
+        const band = (((rr * 3.1 - th / (Math.PI * 2) + 0.22 * n2(x, y) + 0.05 * Math.sin(th * 5)) % 1) + 1) % 1;
+        const fat = (1 - smooth(0.08, 0.22, band)) * (0.75 + 0.25 * Math.sin(th * 3 + rr * 9)) + smooth(0.94, 0.99, band) * 0.5;
+        const lean = [150 - 34 * rr, 86 - 26 * rr, 58 - 18 * rr]; // braisé au soja
+        const fatC = [226, 196, 156]; // gras confit, légèrement ambré
+        let col = lean.map((v, k) => v + (fatC[k] - v) * Math.min(1, fat) * 0.7);
+        const gr = (grain[y * s + x] - 0.5) * 22; // fibres / grain
+        col = col.map((v) => v + gr);
+        const crust = smooth(0.8, 0.97, rr + 0.03 * n2(y, x)); // croûte caramélisée
+        col = col.map((v, k) => v + ([62, 28, 12][k] - v) * crust * 0.92);
+        d[i] = col[0]; d[i + 1] = col[1]; d[i + 2] = col[2]; d[i + 3] = 255;
+      }
+      g.putImageData(img, 0, 0);
     });
+    const geo = new THREE.CylinderGeometry(0.026, 0.026, 0.0055, 48, 1);
+    const p = geo.attributes.position;
+    for (let i = 0; i < p.count; i++) { // tranche souple : bombée et un peu ondulée
+      const x = p.getX(i), z = p.getZ(i);
+      p.setY(i, p.getY(i) - 18 * (x * x + z * z) * 0.6 + Math.sin(x * 140) * 0.0006);
+    }
+    geo.computeVertexNormals();
+    const side = new THREE.MeshPhysicalMaterial({ color: "#4a2210", roughness: 0.35, clearcoat: 0.8, clearcoatRoughness: 0.15 });
+    const top = new THREE.MeshPhysicalMaterial({ map: cap, roughness: 0.42, clearcoat: 0.55, clearcoatRoughness: 0.2 }); // tare / gras luisant
+    return { geo, mats: [side, top, top] };
   }, []);
 }
 
@@ -185,59 +135,22 @@ function useEgg() {
   }, []);
 }
 
-// ——— nori : feuille d'algue séchée (papier fibreux vert-noir, trame du tamis de bambou), bas imbibé de bouillon ———
+// ——— nori : feuille d'algue fibreuse, reflet vert sombre ———
 function useNori() {
   return useMemo(() => {
-    const S = 512, r = rng(11);
-    const c = document.createElement("canvas"); c.width = c.height = S;
-    const g = c.getContext("2d")!;
-    // marbrure : plages plus ou moins épaisses de l'algue
-    g.fillStyle = "#070b07"; g.fillRect(0, 0, S, S);
-    for (let i = 0; i < 260; i++) {
-      const x = r() * S, y = r() * S, rad = 6 + r() * 26;
-      const grd = g.createRadialGradient(x, y, 0, x, y, rad);
-      const light = r() > 0.55;
-      grd.addColorStop(0, light ? "rgba(34,54,30,0.4)" : "rgba(0,0,0,0.5)"); grd.addColorStop(1, "rgba(0,0,0,0)");
-      g.fillStyle = grd; g.fillRect(x - rad, y - rad, rad * 2, rad * 2);
-    }
-    // fibres
-    for (let i = 0; i < 1800; i++) {
-      const x = r() * S, y = r() * S, a = r() * Math.PI, l = 4 + r() * 14;
-      g.strokeStyle = r() > 0.5 ? "rgba(70,100,58,0.22)" : "rgba(0,0,0,0.3)"; g.lineWidth = 0.6 + r();
-      g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke();
-    }
-    // trame du tamis (lignes fines parallèles) + points translucides
-    for (let y = 0; y < S; y += 7) { g.fillStyle = "rgba(60,88,52,0.1)"; g.fillRect(0, y, S, 1); }
-    for (let i = 0; i < 120; i++) { g.fillStyle = "rgba(90,120,70,0.35)"; g.beginPath(); g.arc(r() * S, r() * S, 0.6 + r() * 1.4, 0, Math.PI * 2); g.fill(); }
-    const bump = new THREE.CanvasTexture(c); // relief tiré de la même image (avant l'assombrissement du bas)
-    // bas imbibé (v < 0,38 → bas du canvas) : plus sombre, limite irrégulière
-    const wet = g.createLinearGradient(0, S * 0.55, 0, S * 0.72);
-    wet.addColorStop(0, "rgba(2,4,2,0)"); wet.addColorStop(1, "rgba(2,4,2,0.55)");
-    g.fillStyle = wet; g.fillRect(0, S * 0.55, S, S * 0.45);
-    const map = new THREE.CanvasTexture(c);
-    map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
-    // rugosité : sec 0,62 en haut → mouillé 0,22 en bas
-    const rough = canvasTex(64, (rg, rs) => {
-      const gr = rg.createLinearGradient(0, rs * 0.55, 0, rs * 0.72);
-      gr.addColorStop(0, "rgb(160,160,160)"); gr.addColorStop(1, "rgb(55,55,55)");
-      rg.fillStyle = gr; rg.fillRect(0, 0, rs, rs);
-    }, false);
-
-    const W = 0.032, Hh = 0.043;
-    const geo = new THREE.PlaneGeometry(W, Hh, 40, 52);
-    const p = geo.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i), y = p.getY(i), v = y / Hh + 0.5;
-      let z = -5 * x * x; // très légère courbure (suit la paroi)
-      z += 0.0009 * Math.sin(x * 260 + y * 70) + 0.0006 * Math.sin(y * 330 - x * 90) + 0.0004 * Math.sin(x * 610 - y * 420); // froissé
-      if (v < 0.38) z += (0.38 - v) * (0.38 - v) * 0.03 * (1 + 0.5 * Math.sin(x * 200)); // partie imbibée qui ramollit et s'affaisse
-      p.setZ(i, z);
-    }
-    geo.computeVertexNormals();
-    const mat = new THREE.MeshPhysicalMaterial({
-      map, bumpMap: bump, bumpScale: 3, roughnessMap: rough, roughness: 1, specularIntensity: 0.35, // reflet faible : l'algue reste vert-noir, pas grise
-      sheen: 0.5, sheenColor: new THREE.Color("#2f5228"), sheenRoughness: 0.5, side: THREE.DoubleSide,
+    const map = canvasTex(256, (g, s) => {
+      g.fillStyle = "#18241a"; g.fillRect(0, 0, s, s);
+      const r = rng(11);
+      for (let i = 0; i < 2500; i++) {
+        g.fillStyle = r() > 0.6 ? "rgba(40,62,36,0.5)" : "rgba(5,8,5,0.5)";
+        g.fillRect(r() * s, r() * s, 1 + r() * 3, 1);
+      }
     });
+    const geo = new THREE.PlaneGeometry(0.036, 0.046, 10, 14);
+    const p = geo.attributes.position;
+    for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i); p.setZ(i, -900 * x * x * 0.05 + Math.sin(y * 90) * 0.0005); }
+    geo.computeVertexNormals();
+    const mat = new THREE.MeshPhysicalMaterial({ map, roughness: 0.55, sheen: 1, sheenColor: new THREE.Color("#5f8a58"), sheenRoughness: 0.3, clearcoat: 0.25, clearcoatRoughness: 0.4, side: THREE.DoubleSide });
     return { geo, mat };
   }, []);
 }
@@ -410,9 +323,8 @@ export function RamenToppings() {
       <mesh geometry={noodles} material={noodleMat} {...cs} />
 
       {/* chashu : deux tranches qui se chevauchent, appuyées contre la paroi gauche */}
-      {/* une tranche appuyée contre la paroi gauche, l'autre posée par-dessus, drapée sur les nouilles */}
-      <mesh geometry={chashu[0].geo} material={chashu[0].mats} position={[-0.042, BY + 0.0042, 0.002]} rotation={[0.22, 0.35, -0.22]} {...cs} />
-      <mesh geometry={chashu[1].geo} material={chashu[1].mats} position={[-0.026, BY + 0.0058, 0.03]} rotation={[0.3, -0.7, -0.06]} scale={0.94} {...cs} />
+      <mesh geometry={chashu.geo} material={chashu.mats} position={[-0.04, BY + 0.004, 0.004]} rotation={[0.05, 0.3, 0.2]} {...cs} />
+      <mesh geometry={chashu.geo} material={chashu.mats} position={[-0.03, BY + 0.0065, 0.03]} rotation={[0.16, -0.5, 0.12]} scale={0.92} {...cs} />
 
       {/* ajitama : deux moitiés, face coupée tournée vers la caméra */}
       {([[0.017, 0.046, 0.5, 0.35], [0.043, 0.024, -0.6, 0.3]] as const).map(([x, z, ry, tilt], i) => (
