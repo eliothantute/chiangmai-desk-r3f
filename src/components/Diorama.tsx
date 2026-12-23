@@ -122,8 +122,9 @@ export default function Diorama() {
 
   return (
     <div ref={container} className="relative" style={{ height: "700vh" }}>
-      {/* léger recul de la scène au lever du rideau */}
-      <div className={`fixed inset-0 transition-transform duration-[1800ms] ease-out motion-reduce:transition-none ${ready ? "scale-100" : "scale-[1.04]"}`}>
+      {/* pas de transform CSS ici : R3F mesure le canvas avec getBoundingClientRect (transform compris) → un zoom
+          d'entrée fige un canvas trop grand (rendu recadré, moins net, clics décalés) */}
+      <div className="fixed inset-0">
         <DioramaScene />
       </div>
       <Loader ready={ready} />
