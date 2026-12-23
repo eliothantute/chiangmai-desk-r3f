@@ -6,6 +6,7 @@ import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { deskCursor } from "@/lib/scroll";
+import { airflow } from "@/lib/airflow";
 import { useTap } from "@/lib/useTap";
 
 const SPEEDS = [
@@ -110,6 +111,10 @@ export function MiniFan({
     if (bladesRef.current) bladesRef.current.rotation.z -= currentSpeedRef.current * delta;
     // oscillation de la tête (± 35°) : proportionnelle à la vitesse, s'arrête avec le moteur
     if (swivelRef.current) swivelRef.current.rotation.y = Math.sin(state.clock.elapsedTime * 0.7) * 0.6 * Math.min(1, currentSpeedRef.current / 4);
+    // souffle partagé (vapeur du bol, papier toilette) : LENT ≈ 0,22, TURBO = 1
+    airflow.pos.set(position[0], 0.12 * scale, position[2]);
+    airflow.yaw = rotation[1] + (swivelRef.current?.rotation.y ?? 0);
+    airflow.power = currentSpeedRef.current / 18;
   });
 
   const tap = useTap((e) => {

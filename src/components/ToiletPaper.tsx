@@ -7,6 +7,7 @@ import * as THREE from "three";
 import { deskCursor } from "@/lib/scroll";
 import { useTap } from "@/lib/useTap";
 import { TABLE_POSE } from "@/lib/cameraKeyframes";
+import { windAt } from "@/lib/airflow";
 
 // Rouleau de PQ debout. Chaque clic déroule une feuille : le papier (épais, opaque) quitte le rouleau à la verticale,
 // bascule à plat sur la table puis s'entasse en plis désordonnés (allers-retours repliés, froissures, bords soulevés),
@@ -127,6 +128,9 @@ export function ToiletPaper({
   const [hovered, setHovered] = useState(false);
   const uRef = useRef(0);
   const lastR = useRef(-1);
+  const basePos = useRef<Float32Array | null>(null); // positions au repos (avant le souffle du ventilateur)
+  const root = useRef<THREE.Group>(null);
+  const wind = useRef({ s: 0, p: new THREE.Vector3(), w: new THREE.Vector3(), fluttering: false });
   const spin = useRef(0);
   const rollY = useRef<THREE.Group>(null);
   const rollBody = useRef<THREE.Group>(null);
@@ -196,6 +200,7 @@ export function ToiletPaper({
       arr.set([Rx, Ry, Rz, Rx + ox, Ry + oy, Rz + oz], o + 18); // chant droit
     }
     pos.needsUpdate = true;
+    basePos.current = new Float32Array(arr);
     geom.computeVertexNormals();
     geom.computeBoundingSphere();
   };
@@ -215,6 +220,31 @@ export function ToiletPaper({
 
     const samples = Math.min(N - 1, Math.floor(u / STEP));
     geom.setDrawRange(0, samples * 24);
+
+    // souffle du ventilateur sur le tas : les feuilles frémissent, les bords se soulèvent, le bout libre plus que le reste
+    const W = wind.current, base = basePos.current;
+    if (root.current) {
+      root.current.localToWorld(W.p.set(0.03, 0.01, 0.24));
+      W.s = THREE.MathUtils.damp(W.s, windAt(W.p, W.w), 4, delta);
+    }
+    if (base && (W.s > 0.004 || W.fluttering)) {
+      const arr = (geom.attributes.position as THREE.BufferAttribute).array as Float32Array;
+      arr.set(base);
+      const it = Math.round(TWIST / STEP), t = performance.now() / 1000;
+      if (W.s > 0.004) {
+        for (let i = it; i <= samples; i++) {
+          const along = (i - it) / Math.max(1, samples - it);
+          const lift = 0.022 * W.s * (0.25 + 0.75 * along ** 1.5) * (0.6 + 0.4 * Math.sin(t * 13 + i * 0.55));
+          const tilt = 0.7 * Math.sin(t * 8.5 + i * 0.32);
+          const o = i * 24;
+          for (const v of [0, 2, 4, 5]) arr[o + v * 3 + 1] += lift * (1 + tilt); // bord gauche
+          for (const v of [1, 3, 6, 7]) arr[o + v * 3 + 1] += lift * (1 - tilt); // bord droit
+        }
+      }
+      W.fluttering = W.s > 0.004;
+      geom.attributes.position.needsUpdate = true;
+      geom.computeVertexNormals();
+    }
   });
 
   const tap = useTap((e) => {
@@ -227,6 +257,7 @@ export function ToiletPaper({
 
   return (
     <group
+      ref={root}
       position={position}
       rotation={rotation}
       scale={scale}

@@ -19,6 +19,10 @@ import { ToiletPaper } from "./ToiletPaper";
 import { RamenBowl } from "./NoodlesBowl";
 import { Ambience, Sunlight } from "./Ambience";
 import { DeskLamp } from "./DeskLamp";
+import { Squash, Wobble } from "./Reactions";
+import { TABLE_TAP } from "@/lib/airflow";
+import { useTap } from "@/lib/useTap";
+import { deskCursor } from "@/lib/scroll";
 import Steam from "./Steam";
 import { PLACEMENT, POCARI_TARGET, TABLE_POSE } from "@/lib/cameraKeyframes";
 import { normalizer } from "@/lib/tuneModel";
@@ -70,6 +74,11 @@ function AutoClear({ on }: { on: boolean }) {
 
 function Scene({ quality, mobile }: { quality: 0 | 1 | 2; mobile: boolean }) {
   const bowl = PLACEMENT.bowl;
+  // clic sur le plateau = petit coup sur la table (la figurine et la bouteille vacillent)
+  const tableTap = useTap((e) => {
+    if (deskCursor.grabbed) return;
+    window.dispatchEvent(new CustomEvent(TABLE_TAP, { detail: { x: e.point.x, z: e.point.z } }));
+  });
   const refs = {
     ambient: useRef<THREE.AmbientLight>(null),
     hemi: useRef<THREE.HemisphereLight>(null),
@@ -117,7 +126,7 @@ function Scene({ quality, mobile }: { quality: 0 | 1 | 2; mobile: boolean }) {
 
       {/* plateau : bloc arrondi propre (remplace le verre à motif qui scintillait) ; dessus à y = 0 */}
       <group position={TABLE_POSE.position} rotation={[0, TABLE_POSE.rotationY, 0]}>
-        <RoundedBox args={[1.24, 0.04, 0.79 * TABLE_POSE.depthScale]} radius={0.012} smoothness={4} position={[0, -0.02, 0]} castShadow receiveShadow>
+        <RoundedBox args={[1.24, 0.04, 0.79 * TABLE_POSE.depthScale]} radius={0.012} smoothness={4} position={[0, -0.02, 0]} castShadow receiveShadow {...tableTap}>
           <meshStandardMaterial color={SCENE_CONFIG.tableColor} roughness={0.85} metalness={0} />
         </RoundedBox>
       </group>
@@ -129,7 +138,9 @@ function Scene({ quality, mobile }: { quality: 0 | 1 | 2; mobile: boolean }) {
       {/* carnet Campus : fermé, s'ouvre au clic (couverture sur charnière) */}
       <Notebook />
       {/* bouteille Pocari procédurale, étiquette tournée vers la caméra de la photo */}
-      <PocariBottle position={POCARI_TARGET} rotation={[0, 0.22, 0]} /> {/* ≈ 12,5° : étiquette face aux caméras de la vue d’ensemble */}
+      <Wobble position={POCARI_TARGET} gain={0.6}>
+        <PocariBottle position={[0, 0, 0]} rotation={[0, 0.22, 0]} /> {/* ≈ 12,5° : étiquette face aux caméras de la vue d’ensemble */}
+      </Wobble>
       <ToiletPaper />
       <group position={bowl.position} rotation={[0, bowl.rotationY, 0]} scale={bowl.scale ?? 1}>
         {/* bol blanc procédural garni du contenu du ramen Sketchfab (noodles_bowl_sf.glb) + baguettes */}
@@ -142,14 +153,20 @@ function Scene({ quality, mobile }: { quality: 0 | 1 | 2; mobile: boolean }) {
         </group>
       </group>
       <group position={PLACEMENT.bag.position} rotation={[0, PLACEMENT.bag.rotationY, 0]} scale={PLACEMENT.bag.scale ?? 1}>
-        <OptionalModel name="lays_bag" onLoad={normalizer("food")} />
+        {/* clic : le paquet s'écrase et rebondit */}
+        <Squash>
+          <OptionalModel name="lays_bag" onLoad={normalizer("food")} />
+        </Squash>
       </group>
       {/* souris procédurale interactive : axe long orienté comme sur la photo (boutons vers l'arrière) */}
       {/* lampe de bureau articulée : éclaire la scène la nuit, clic = allumer / éteindre */}
       <DeskLamp shadows={!mobile} />
       <MiniFan />
       <Mouse position={PLACEMENT.mouse.position} rotation={[0, PLACEMENT.mouse.rotationY - Math.PI / 2, 0]} />
-      <OptionalModel name="mini_figurine" {...PLACEMENT.figurine} onLoad={normalizer("figurine")} placeholder={{ size: [0.035, 0.045, 0.035], color: "#c9a27a" }} />
+      {/* figurine : vacille quand on tapote la table */}
+      <Wobble position={PLACEMENT.figurine.position} gain={1.3}>
+        <OptionalModel name="mini_figurine" rotationY={PLACEMENT.figurine.rotationY} onLoad={normalizer("figurine")} placeholder={{ size: [0.035, 0.045, 0.035], color: "#c9a27a" }} />
+      </Wobble>
 
       {/* ombres de contact douces sous chaque objet (en plus de l'ombre portée de la clé) */}
       <AutoClear on />
