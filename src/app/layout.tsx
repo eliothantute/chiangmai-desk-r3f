@@ -2,9 +2,17 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { PRELOAD_MODELS, PRELOAD_TEXTURES } from "@/lib/loading";
 
+const TITLE = "Chiang Mai Setup — Eliot Lab";
+const DESCRIPTION = "Diorama 3D interactif d'un bureau à Chiang Mai — porte d'entrée du portfolio d'Eliot Lab, développeur front-end créatif.";
+// URL absolue des images d'aperçu (opengraph-image.jpg / twitter-image.jpg) : domaine de production fourni par Vercel
+// au build (domaine personnalisé compris), sinon l'URL du déploiement, sinon local
+const host = process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL;
 export const metadata: Metadata = {
-  title: "Chiang Mai Setup — Eliot Lab",
-  description: "Diorama 3D interactif d'un bureau à Chiang Mai — porte d'entrée du portfolio d'Eliot Lab.",
+  metadataBase: new URL(host ? `https://${host}` : "http://localhost:3100"),
+  title: TITLE,
+  description: DESCRIPTION,
+  openGraph: { title: TITLE, description: DESCRIPTION, type: "website", locale: "fr_FR", siteName: "Eliot Lab" },
+  twitter: { card: "summary_large_image", title: TITLE, description: DESCRIPTION },
 };
 export const viewport: Viewport = { themeColor: "#eae6df" };
 

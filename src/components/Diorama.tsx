@@ -11,12 +11,15 @@ import { CLOSE_SITE, OPEN_SITE, PROJECTS } from "@/lib/projects";
 import { NIGHT_CHANGED, TOGGLE_NIGHT, ambience } from "@/lib/ambience";
 import { SCENE_READY, loadState } from "@/lib/loading";
 import Loader from "./Loader";
+import Hint from "./Hint";
+import { HALO_DAY, HALO_NIGHT } from "@/lib/ui";
 import { SOUND_CHANGED, isSoundOn, play, playWhoosh, setSound, stopSoundEngine } from "@/lib/sound";
 
 const DioramaScene = dynamic(() => import("./DioramaScene"), { ssr: false });
 
 
 // icône seule (sans pastille) : zone de clic de 40 px, teinte qui suit le jour / la nuit pour rester lisible
+const CONTACT_URL = "https://eliotlab.fr/contact";
 const ICON_BTN = "flex h-10 w-10 items-center justify-center opacity-70 transition hover:scale-110 hover:opacity-100";
 // icônes au trait, 22 px, épaisseur 1,5 (dessinées ici : pas de dépendance)
 const Svg = ({ children }: { children: React.ReactNode }) => (
@@ -124,6 +127,17 @@ export default function Diorama() {
         <DioramaScene />
       </div>
       <Loader ready={ready} />
+      <Hint ready={ready} night={night} hidden={nbOpen || siteIdx >= 0 || grabbed} />
+
+      {/* contact : toujours à portée (masqué quand le coin sert au carnet ou au site ouvert) */}
+      <a
+        href={CONTACT_URL}
+        target="_blank"
+        rel="noopener"
+        className={`fixed right-5 top-6 z-20 flex h-10 items-center gap-1.5 px-1 font-mono text-xs uppercase tracking-[0.2em] underline-offset-4 transition-[opacity,color] duration-700 hover:underline ${night ? `text-zinc-100 ${HALO_NIGHT}` : `text-zinc-900 ${HALO_DAY}`} ${nbOpen || siteIdx >= 0 ? "pointer-events-none opacity-0" : "opacity-80 hover:opacity-100"}`}
+      >
+        Me contacter <span aria-hidden="true">↗</span>
+      </a>
 
       {/* page du projet en plein écran : préchargée (invisible) pendant la plongée, fondu à l'arrivée de la caméra */}
       {siteIdx >= 0 && (
@@ -138,7 +152,7 @@ export default function Diorama() {
       )}
 
       {/* jour / nuit + son : icônes rondes (libellé au survol via title, et pour les lecteurs d'écran via aria-label) */}
-      <div className={`fixed left-4 top-4 z-20 flex gap-1 transition-[opacity,color] duration-700 ${night ? "text-zinc-100" : "text-zinc-900"} ${siteIdx >= 0 ? "pointer-events-none opacity-0" : ""}`}>
+      <div className={`fixed left-4 top-4 z-20 flex gap-1 transition-[opacity,color] duration-700 ${night ? `text-zinc-100 ${HALO_NIGHT}` : `text-zinc-900 ${HALO_DAY}`} ${siteIdx >= 0 ? "pointer-events-none opacity-0" : ""}`}>
         <button
           onClick={() => window.dispatchEvent(new Event(TOGGLE_NIGHT))}
           aria-label={night ? "Passer en mode jour" : "Passer en mode nuit"}
