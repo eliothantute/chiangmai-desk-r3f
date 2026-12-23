@@ -1,12 +1,12 @@
 "use client";
 
 import { useGLTF } from "@react-three/drei";
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Component, useEffect, useRef, type ReactNode } from "react";
 import * as THREE from "three";
 
-// Charge un .glb s'il existe ; sinon affiche un placeholder (boîte colorée) pour que le rig caméra reste utilisable
-// pendant que les assets IA sont en cours de génération. L'existence est testée d'abord (HEAD) :
-// un 404 dans useGLTF lèverait une erreur React plutôt que de basculer sur le placeholder.
+// Charge un .glb ; s'il manque (404), affiche un placeholder (boîte colorée) au lieu de casser la scène.
+// Pas de <Suspense> ici : le chargement remonte jusqu'au <Suspense> unique de DioramaScene, si bien que toute la scène
+// apparaît d'un bloc (rien ne « pop » après coup) derrière l'écran de chargement.
 function Loaded({ url, onLoad }: { url: string; onLoad?: (scene: THREE.Group) => void }) {
   const { scene } = useGLTF(url);
   // une seule fois par scène chargée (les réglages de matériaux ne sont pas idempotents : teintes multipliées)
@@ -19,6 +19,12 @@ function Loaded({ url, onLoad }: { url: string; onLoad?: (scene: THREE.Group) =>
   return <primitive object={scene} />;
 }
 
+class Fallback extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() { return this.state.failed ? this.props.fallback : this.props.children; }
+}
+
 type Props = {
   name: string;
   placeholder?: { size: [number, number, number]; color: string };
@@ -29,29 +35,17 @@ type Props = {
 
 export default function OptionalModel({ name, placeholder, position = [0, 0, 0], rotationY = 0, onLoad }: Props) {
   const url = `/models/glb/${name}.glb`;
-  const [exists, setExists] = useState<boolean | null>(null);
-
-  useEffect(() => {
-    let alive = true;
-    fetch(url, { method: "HEAD" })
-      .then((r) => alive && setExists(r.ok))
-      .catch(() => alive && setExists(false));
-    return () => { alive = false; };
-  }, [url]);
-
+  const box = placeholder ? (
+    <mesh position={[0, placeholder.size[1] / 2, 0]}>
+      <boxGeometry args={placeholder.size} />
+      <meshStandardMaterial color={placeholder.color} roughness={0.6} />
+    </mesh>
+  ) : null;
   return (
     <group position={position} rotation={[0, rotationY, 0]}>
-      {exists && (
-        <Suspense fallback={null}>
-          <Loaded url={url} onLoad={onLoad} />
-        </Suspense>
-      )}
-      {exists === false && placeholder && (
-        <mesh position={[0, placeholder.size[1] / 2, 0]}>
-          <boxGeometry args={placeholder.size} />
-          <meshStandardMaterial color={placeholder.color} roughness={0.6} />
-        </mesh>
-      )}
+      <Fallback fallback={box}>
+        <Loaded url={url} onLoad={onLoad} />
+      </Fallback>
     </group>
   );
 }

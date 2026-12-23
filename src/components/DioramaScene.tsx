@@ -1,8 +1,8 @@
 "use client";
 
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { ContactShadows, Environment, Lightformer, PerformanceMonitor, RoundedBox } from "@react-three/drei";
-import { useLayoutEffect, useRef, useState } from "react";
+import { ContactShadows, Environment, Lightformer, PerformanceMonitor, RoundedBox, useGLTF, useProgress } from "@react-three/drei";
+import { Suspense, use, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import * as THREE from "three";
 import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLightUniformsLib.js";
 import CameraRig from "./CameraRig";
@@ -31,6 +31,62 @@ import { normalizer } from "@/lib/tuneModel";
 import { attachScreenVideo } from "@/lib/screenVideo";
 import { LITE } from "@/lib/device";
 import { play } from "@/lib/sound";
+import { LOAD_PROGRESS, PRELOAD_MODELS, SCENE_READY, loadState } from "@/lib/loading";
+
+// Les .glb sont téléchargés dès le HTML (script de layout.tsx → window.__glb) : leurs buffers sont versés dans le cache
+// de three, que GLTFLoader consulte avant tout réseau. La scène attend ces téléchargements (<AfterPrefetch>) pour ne
+// jamais relancer une requête en double. Cache vidé et coupé une fois la scène prête (Ready).
+const prefetched: Promise<void> | null =
+  typeof window === "undefined"
+    ? null
+    : Promise.all(
+        PRELOAD_MODELS.map((u) =>
+          ((window as { __glb?: Record<string, Promise<ArrayBuffer | null>> }).__glb?.[u] ?? Promise.resolve(null)).then((buf) => {
+            if (buf) { THREE.Cache.enabled = true; THREE.Cache.add(`file:${u}`, buf); } // clé de FileLoader
+          }),
+        ),
+      ).then(() => PRELOAD_MODELS.forEach((u) => useGLTF.preload(u)));
+function AfterPrefetch({ children }: { children: ReactNode }) {
+  if (prefetched) use(prefetched);
+  return children;
+}
+
+// progression des téléchargements → écran de chargement (Diorama.tsx) ; jamais en arrière (le total grossit
+// quand les textures embarquées des .glb s'ajoutent à la file)
+function Progress() {
+  const max = useRef(0);
+  useEffect(() => useProgress.subscribe((st) => {
+    const p = st.total ? st.loaded / st.total : 0;
+    if (p <= max.current) return;
+    max.current = p;
+    window.dispatchEvent(new CustomEvent(LOAD_PROGRESS, { detail: p }));
+  }), []);
+  return null;
+}
+
+// monté avec la scène complète (même <Suspense>) : compile tous les shaders hors écran puis laisse passer quelques
+// images (cuisson de l'environnement et des ombres) avant de lever l'écran de chargement → aucune saccade au lever
+function Ready() {
+  const { gl, scene, camera } = useThree();
+  useEffect(() => {
+    let alive = true;
+    const done = () => {
+      let n = 0;
+      const f = () => {
+        if (!alive) return;
+        if (++n < 4) { requestAnimationFrame(f); return; }
+        loadState.ready = true;
+        THREE.Cache.clear(); THREE.Cache.enabled = false;
+        window.dispatchEvent(new Event(SCENE_READY));
+        (globalThis as { __ready?: number }).__ready = Math.round(performance.now()); // mesure (scripts de test)
+      };
+      requestAnimationFrame(f);
+    };
+    gl.compileAsync(scene, camera).then(done, done);
+    return () => { alive = false; };
+  }, [gl, scene, camera]);
+  return null;
+}
 
 // Rendu « studio » clair (jour). Toutes les valeurs d'ambiance sont ici pour pouvoir basculer vers un futur mode « Nuit Chiang Mai ».
 // La scène est en mètres réels (table 1,24 m) : les distances (fog, lumière, ombres) sont à l'échelle de la scène.
@@ -251,7 +307,13 @@ export default function DioramaScene() {
       camera={{ fov: SCENE_CONFIG.fov, near: 0.02, far: 10, position: [0, 0.2, 0.09] }} // position réelle : CameraRig (scroll)
     >
       <PerformanceMonitor flipflops={3} onDecline={() => setQuality((q) => (Math.max(0, q - 1) as 0 | 1 | 2))} />
-      <Scene quality={quality} mobile={MOBILE} />
+      <Progress />
+      <Suspense fallback={null}>
+        <AfterPrefetch>
+          <Scene quality={quality} mobile={MOBILE} />
+          <Ready />
+        </AfterPrefetch>
+      </Suspense>
       {LITE && <LiteTextures />}
     </Canvas>
   );

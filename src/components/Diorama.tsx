@@ -9,6 +9,8 @@ import { GRAB_CHANGED, SITE_FULL, deskCursor, notebook, scroll, site } from "@/l
 import { CLOSE_NOTEBOOK, OPEN_NOTEBOOK } from "@/lib/notebook";
 import { CLOSE_SITE, OPEN_SITE, PROJECTS } from "@/lib/projects";
 import { NIGHT_CHANGED, TOGGLE_NIGHT, ambience } from "@/lib/ambience";
+import { SCENE_READY, loadState } from "@/lib/loading";
+import Loader from "./Loader";
 import { SOUND_CHANGED, isSoundOn, play, playWhoosh, setSound, stopSoundEngine } from "@/lib/sound";
 
 const DioramaScene = dynamic(() => import("./DioramaScene"), { ssr: false });
@@ -22,6 +24,15 @@ export default function Diorama() {
   const [night, setNight] = useState(false);
   const [soundOn, setSoundOn] = useState(false);
   const [full, setFull] = useState(false); // page du projet en plein écran (fin de la plongée dans l'écran)
+  const [ready, setReady] = useState(false); // scène chargée + shaders compilés : l'écran de chargement s'efface
+
+  useEffect(() => {
+    if (loadState.ready) { setReady(true); return; }
+    const on = () => setReady(true);
+    window.addEventListener(SCENE_READY, on);
+    const safety = window.setTimeout(on, 30000); // filet : ne jamais rester bloqué derrière l'écran de chargement
+    return () => { window.removeEventListener(SCENE_READY, on); clearTimeout(safety); };
+  }, []);
 
   useEffect(() => {
     gsap.registerPlugin(ScrollTrigger);
@@ -91,9 +102,11 @@ export default function Diorama() {
 
   return (
     <div ref={container} className="relative" style={{ height: "700vh" }}>
-      <div className="fixed inset-0">
+      {/* léger recul de la scène au lever du rideau */}
+      <div className={`fixed inset-0 transition-transform duration-[1800ms] ease-out motion-reduce:transition-none ${ready ? "scale-100" : "scale-[1.04]"}`}>
         <DioramaScene />
       </div>
+      <Loader ready={ready} />
 
       {/* page du projet en plein écran : préchargée (invisible) pendant la plongée, fondu à l'arrivée de la caméra */}
       {siteIdx >= 0 && (
