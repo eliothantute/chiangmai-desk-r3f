@@ -6,26 +6,45 @@ import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import { deskCursor } from "@/lib/scroll";
 import { useTap } from "@/lib/useTap";
+import { TABLE_POSE } from "@/lib/cameraKeyframes";
 
-// Rouleau de PQ réaliste, couché sur le côté. Chaque clic déroule une feuille : le papier reste étalé sur la table
-// (en S : un aller, un demi-tour, un retour), le rouleau tourne et maigrit réellement (rayon calculé d'après la longueur
+// Rouleau de PQ réaliste, couché sur le côté. Chaque clic déroule une feuille : le papier (opaque, légèrement ondulé)
+// part droit devant le rouleau et finit par pendre par-dessus le bord de la table ; le rouleau tourne et maigrit réellement (rayon calculé d'après la longueur
 // restante) jusqu'à ne plus laisser que le tube en carton. Après la dernière feuille, un clic remet un rouleau neuf.
-// Dimensions réelles (m) : largeur 10 cm, tube Ø 3,9 cm ; l'épaisseur des plis est un peu exagérée pour que le rouleau
-// reste crédible malgré le nombre réduit de feuilles (8 × 9 cm), le tracé devant tenir sur la table.
-const WIDTH = 0.1, CORE_R = 0.0195, SHEET = 0.09, SHEETS = 8, PLY = 0.0055;
+// Rouleau grossi ×1,25 (largeur 12,5 cm, tube Ø 4,9 cm) pour être proportionné au ventilateur et au sachet de chips ;
+// l'épaisseur des plis est exagérée pour que le rouleau reste crédible malgré le nombre réduit de feuilles (8 × 9 cm).
+const K = 1.25;
+const WIDTH = 0.1 * K, CORE_R = 0.0195 * K, SHEET = 0.09, SHEETS = 8, PLY = 0.0055 * K * K;
 const LENGTH = SHEET * SHEETS;
 const R0 = Math.sqrt(CORE_R ** 2 + (LENGTH * PLY) / Math.PI); // rayon du rouleau plein (≈ 4 cm)
 const radiusAt = (u: number) => Math.sqrt(CORE_R ** 2 + (Math.max(0, LENGTH - u) * PLY) / Math.PI);
 
-// tracé du papier au sol, dans le repère du composant (x vers la droite, z vers l'avant), départ sous le rouleau
-const RUN = 0.25, LANE = 0.14, STEP = 0.006;
-function buildPath() {
-  const pts: { x: number; z: number; tx: number; tz: number }[] = [];
-  const push = (x: number, z: number, tx: number, tz: number) => pts.push({ x, z, tx, tz });
-  for (let s = 0; s < RUN; s += STEP) push(0, s, 0, 1);
-  const r = LANE / 2;
-  for (let a = 0; a < Math.PI; a += STEP / r) push(-r + r * Math.cos(a), RUN + r * Math.sin(a), -Math.sin(a), Math.cos(a));
-  for (let s = 0; s <= RUN; s += STEP) push(-LANE, RUN - s, 0, -1);
+// Tracé du papier (repère du composant, aligné sur la table : x à droite, z vers l'avant, y vers le haut) : une bande
+// droite qui part sous le rouleau vers l'avant, ondule doucement sur la table, passe l'arrondi du bord et pend dans le vide.
+// Échantillonné à pas d'arc constant (STEP) pour que la longueur déroulée u corresponde à un nombre de points.
+const STEP = 0.005, LIFT = 0.0032; // LIFT : au-dessus du plan des ContactShadows (y 0,002) qui grisait le papier
+const EDGE_R = 0.014; // arrondi du bord de la table (+ épaisseur)
+function buildPath(edge: number) {
+  const pts: { x: number; y: number; z: number }[] = [];
+  for (let k = 0; k * STEP <= LENGTH + STEP; k++) {
+    const s = k * STEP;
+    let y: number, z: number;
+    if (s <= edge) {
+      // ondulations douces (≈ 6 cm, 2,5 mm), amorties près du rouleau et du bord
+      const fade = Math.min(1, s / 0.05) * Math.min(1, (edge - s) / 0.04);
+      y = LIFT + fade * (Math.sin((s / 0.06) * Math.PI * 2) * 0.5 + 0.5) * 0.0025;
+      z = s;
+    } else if (s <= edge + (EDGE_R * Math.PI) / 2) {
+      const a = (s - edge) / EDGE_R; // quart de tour sur l'arrondi du bord
+      y = LIFT - EDGE_R + EDGE_R * Math.cos(a);
+      z = edge + EDGE_R * Math.sin(a);
+    } else {
+      const t = s - edge - (EDGE_R * Math.PI) / 2; // chute : quasi verticale, le bas s'écarte un peu du chant
+      y = LIFT - EDGE_R - t;
+      z = edge + EDGE_R + 0.03 * (1 - Math.exp(-t / 0.08));
+    }
+    pts.push({ x: Math.sin(s * 7) * 0.004, y, z });
+  }
   return pts;
 }
 
@@ -35,12 +54,11 @@ function usePaperTexture() {
     const c = document.createElement("canvas");
     c.width = c.height = 256;
     const g = c.getContext("2d")!;
-    g.fillStyle = "#fcfbf8"; g.fillRect(0, 0, 256, 256);
-    g.strokeStyle = "rgba(180,174,160,.32)"; g.lineWidth = 1;
+    g.fillStyle = "#ffffff"; g.fillRect(0, 0, 256, 256);
+    g.strokeStyle = "rgba(200,194,180,.14)"; g.lineWidth = 1;
     for (let i = -256; i < 512; i += 12) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + 256, 256); g.stroke(); g.beginPath(); g.moveTo(i, 256); g.lineTo(i + 256, 0); g.stroke(); }
-    g.fillStyle = "rgba(150,142,128,.55)"; // perforation : pointillés sur le bord de la feuille
-    for (let y = 2; y < 256; y += 9) g.fillRect(0, y, 4, 4);
-    g.fillStyle = "rgba(255,255,255,.5)"; g.fillRect(4, 0, 2, 256);
+    g.fillStyle = "rgba(196,189,174,.35)"; // perforation discrète entre deux feuilles
+    for (let y = 2; y < 256; y += 9) g.fillRect(0, y, 2, 3);
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
     return t;
@@ -72,14 +90,20 @@ function useRollTextures() {
 
 export function ToiletPaper({
   position = [0.5, 0, -0.24],
-  rotation = [0, 0, 0],
+  rotation = [0, TABLE_POSE.rotationY, 0], // aligné sur la table : le papier part droit vers le bord avant
   scale = 1,
 }: {
   position?: [number, number, number];
   rotation?: [number, number, number];
   scale?: number;
 }) {
-  const path = useMemo(buildPath, []);
+  // distance du rouleau au bord avant de la table, le long de l'axe z du composant (orienté comme la table)
+  const edge = useMemo(() => {
+    const dx = position[0] - TABLE_POSE.position[0], dz = position[2] - TABLE_POSE.position[2];
+    const zt = -dx * Math.sin(-TABLE_POSE.rotationY) + dz * Math.cos(-TABLE_POSE.rotationY);
+    return (0.79 * TABLE_POSE.depthScale) / 2 - zt - EDGE_R;
+  }, [position[0], position[2]]); // eslint-disable-line react-hooks/exhaustive-deps
+  const path = useMemo(() => buildPath(edge), [edge]);
   const paperTex = usePaperTexture();
   const { cap, side } = useRollTextures();
   const [count, setCount] = useState(0); // feuilles déroulées
@@ -91,20 +115,17 @@ export function ToiletPaper({
   const holder = useRef<THREE.Group>(null);
   const ribbon = useRef<THREE.Mesh>(null);
 
-  // ruban : 2 sommets par échantillon (bord gauche / droit), froissé légèrement ; on n'en dessine que la partie déroulée
+  // ruban : 2 sommets par échantillon (bords gauche / droit), bords qui rebiquent un peu ; seule la partie déroulée est dessinée
   const geom = useMemo(() => {
     const n = path.length;
     const pos = new Float32Array(n * 6), uv = new Float32Array(n * 4), idx: number[] = [];
-    let arc = 0;
     for (let i = 0; i < n; i++) {
-      const p = path[i];
-      if (i > 0) arc += Math.hypot(p.x - path[i - 1].x, p.z - path[i - 1].z);
-      const sx = p.tz, sz = -p.tx; // vecteur latéral
-      const wob = Math.sin(i * 0.55) * 0.0006 + Math.sin(i * 1.7 + 1) * 0.0003;
-      const edge = (k: number) => 0.0008 + wob + (Math.sin(i * 0.9 + k * 2.1) * 0.5 + 0.5) * 0.0011;
-      pos.set([p.x - (sx * WIDTH) / 2, edge(0), p.z - (sz * WIDTH) / 2, p.x + (sx * WIDTH) / 2, edge(1), p.z + (sz * WIDTH) / 2], i * 6);
+      const p = path[i], arc = i * STEP;
+      const curl = p.y > 0 ? 0.0012 * (Math.sin(arc * 41) * 0.5 + 0.5) : 0;
+      pos.set([p.x - WIDTH / 2, p.y + curl, p.z, p.x + WIDTH / 2, p.y + curl * 0.6, p.z], i * 6);
       uv.set([arc / SHEET, 0, arc / SHEET, 1], i * 4);
-      if (i < n - 1) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
+      // ordre des sommets : normales vers le haut (avant : vers le bas → papier grisé)
+      if (i < n - 1) idx.push(i * 2, i * 2 + 2, i * 2 + 1, i * 2 + 1, i * 2 + 2, i * 2 + 3);
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
@@ -185,8 +206,8 @@ export function ToiletPaper({
       </group>
 
       {/* papier étalé sur la table */}
-      <mesh ref={ribbon} geometry={geom} receiveShadow castShadow>
-        <meshStandardMaterial map={paperTex} roughness={0.88} metalness={0} side={THREE.DoubleSide} />
+      <mesh ref={ribbon} geometry={geom} receiveShadow>
+        <meshStandardMaterial map={paperTex} color="#f5f2eb" roughness={0.88} metalness={0} transparent={false} side={THREE.DoubleSide} />
       </mesh>
 
       {/* Tooltip au survol */}
