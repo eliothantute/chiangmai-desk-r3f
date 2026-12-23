@@ -38,7 +38,8 @@ export default function Steam({ count = 24, radius = 0.055, height = 0.2, intens
       sp.position.set(Math.cos(sd.a + life * 2 * sd.w) * sd.r, life * height, Math.sin(sd.a + life * 2 * sd.w) * sd.r);
       const s = 0.03 + life * 0.09;
       sp.scale.set(s, s, s);
-      (sp.material as THREE.SpriteMaterial).opacity = Math.sin(life * Math.PI) * 0.35 * intensity;
+      // apparition progressive : pas de voile blanc posé à plat sur le bouillon
+      (sp.material as THREE.SpriteMaterial).opacity = Math.sin(life * Math.PI) * THREE.MathUtils.smoothstep(life, 0.12, 0.4) * 0.35 * intensity;
     });
   });
 

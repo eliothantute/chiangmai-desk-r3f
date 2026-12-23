@@ -113,15 +113,16 @@ function Scene({ quality, mobile }: { quality: 0 | 1 | 2; mobile: boolean }) {
       {/* carnet Campus : fermé, s'ouvre au clic (couverture sur charnière) */}
       <Notebook />
       {/* bouteille Pocari procédurale, étiquette tournée vers la caméra de la photo */}
-      <PocariBottle position={POCARI_TARGET} rotation={[0, 0.1, 0]} />
+      <PocariBottle position={POCARI_TARGET} rotation={[0, 0.22, 0]} /> {/* ≈ 12,5° : étiquette face aux caméras de la vue d’ensemble */}
       <ToiletPaper />
       <group position={bowl.position} rotation={[0, bowl.rotationY, 0]} scale={bowl.scale ?? 1}>
         {/* bol blanc procédural garni du contenu du ramen Sketchfab (noodles_bowl_sf.glb) + baguettes */}
         <group position={[-0.049, 0, 0]}>
           <RamenBowl />
         </group>
-        <group position={[-0.049, 0.07, 0]}>
-          <Steam count={18} radius={0.045} height={0.12} intensity={0.5} />
+        {/* vapeur : naît au-dessus du rebord (0,085) pour ne pas voiler le bouillon */}
+        <group position={[-0.049, 0.09, 0]}>
+          <Steam count={16} radius={0.04} height={0.12} intensity={0.32} />
         </group>
       </group>
       <group position={PLACEMENT.bag.position} rotation={[0, PLACEMENT.bag.rotationY, 0]} scale={PLACEMENT.bag.scale ?? 1}>

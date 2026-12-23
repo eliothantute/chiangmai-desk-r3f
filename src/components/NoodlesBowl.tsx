@@ -65,7 +65,7 @@ function Chopstick({ from, to, color }: { from: [number, number, number]; to: [n
 // ——— Contenu du ramen Sketchfab (noodles_bowl_sf.glb) posé dans le bol blanc ———
 // Le .glb est d'un seul tenant (bol rouge + contenu). On ne garde que les triangles au-dessus de la paroi
 // (y > CUT_Y) et à l'intérieur du rebord (r < CUT_R) — mesures du modèle optimisé : rebord y ≈ 0,097, r ≈ 0,09.
-const CUT_Y = 0.086, CUT_R = 0.0865;
+const CUT_Y = 0.086, CUT_R = 0.0832; // au-delà : paroi intérieure grise du bol d’origine (anneau visible au-dessus du bouillon)
 // puis on le met à l'échelle du bol blanc (paroi intérieure r ≈ 0,079 au niveau du bouillon) et on l'abaisse :
 // la surface du bouillon du ramen (y ≈ 0,09) arrive à y ≈ 0,069 dans le bol blanc.
 // rotation : bouillon dégagé du côté des baguettes (+x), chashu et œufs de l'autre côté
@@ -92,7 +92,7 @@ function keepContent(root: THREE.Object3D) {
   });
 }
 
-// ——— Bouillon réaliste + huile pimentée (rāyu) ———
+// ——— Bouillon tantanmen : crème de sésame orange + huile pimentée (rāyu) ———
 // Le découpage du modèle retire sa surface de bouillon (sous CUT_Y) : le bouillon est donc un disque plat à nous,
 // sous les garnitures, avec un shader dédié : base miso-tonkotsu crémeuse (légères marbrures), flaques et gouttes
 // d'huile rouge (Voronoï) avec liseré clair, huile accumulée contre la paroi, paillettes de piment ; vernis (clearcoat)
@@ -125,7 +125,7 @@ vec2 bdrops(vec2 p, float dens){
 `;
 
 function brothMaterial() {
-  const m = new THREE.MeshPhysicalMaterial({ color: "#ffffff", roughness: 0.2, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: 1.1 });
+  const m = new THREE.MeshPhysicalMaterial({ color: "#ffffff", roughness: 0.2, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 1.3 });
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, brothUniforms);
     sh.vertexShader = sh.vertexShader
@@ -138,30 +138,31 @@ function brothMaterial() {
         /* glsl */ `#include <map_fragment>
         vec2 q = vBroth + 0.0012 * vec2(sin(uTime * 0.11), cos(uTime * 0.09));
         float rr = length(vBroth) / ${BROTH_R.toFixed(4)};
-        // base : bouillon crémeux miso-tonkotsu (couleurs linéaires), marbrures de gras émulsionné
-        float m1 = bfbm(q * 70.);
-        vec3 broth = mix(vec3(0.20, 0.075, 0.022), vec3(0.40, 0.19, 0.07), smoothstep(0.25, 0.8, m1));
-        broth = mix(broth, vec3(0.52, 0.30, 0.13), smoothstep(0.7, 0.9, bfbm(q * 110. + 9.)) * 0.45);
-        // huile : flaques (bruit) + grosses et petites gouttes + anneau contre la paroi
-        float pools = smoothstep(0.54, 0.66, bfbm(q * 40. + 3.));
-        vec2 d1 = bdrops(q * 120., 0.42);
-        vec2 d2 = bdrops(q * 290. + 3.7, 0.3);
-        float edge = smoothstep(0.86, 0.99, rr) * (0.6 + 0.4 * bnoise(q * 300.));
+        // base tantanmen : bouillon crémeux au sésame (pâte de sésame + lait de soja), orange chaud, émulsion marbrée
+        vec3 lin0 = vec3(0.55, 0.16, 0.035), lin1 = vec3(0.74, 0.30, 0.085), cream = vec3(0.86, 0.50, 0.20);
+        float m1 = bfbm(q * 55.);
+        vec3 broth = mix(lin0, lin1, smoothstep(0.2, 0.85, m1));
+        broth = mix(broth, cream, smoothstep(0.62, 0.85, bfbm(q * 95. + 9.)) * 0.55); // volutes crémeuses
+        // rāyu : larges nappes d'huile pimentée rouge + gouttes, anneau épais contre la paroi
+        float pools = smoothstep(0.46, 0.62, bfbm(q * 34. + 3.));
+        vec2 d1 = bdrops(q * 110., 0.38);
+        vec2 d2 = bdrops(q * 260. + 3.7, 0.3);
+        float edge = smoothstep(0.8, 0.98, rr) * (0.65 + 0.35 * bnoise(q * 260.));
         float oil = clamp(max(max(pools, edge), max(d1.x, d2.x * 0.85)), 0., 1.);
         float rim = max(d1.y, d2.y);
-        vec3 oilCol = mix(vec3(0.30, 0.025, 0.004), vec3(0.55, 0.075, 0.008), bnoise(q * 200.));
-        oilCol += rim * vec3(0.2, 0.07, 0.01);
-        // paillettes de piment et graines de sésame dans l'huile
-        float cell = bh21(floor(q * 1500.));
-        oilCol = mix(oilCol, vec3(0.12, 0.012, 0.006), step(0.985, cell) * oil);
-        broth = mix(broth, vec3(0.85, 0.75, 0.55), step(0.9993, bh21(floor(q * 700.) + 4.)));
-        diffuseColor.rgb = mix(broth, oilCol, oil * 0.92);
+        vec3 oilCol = mix(vec3(0.42, 0.04, 0.008), vec3(0.72, 0.10, 0.012), bnoise(q * 180.));
+        oilCol += rim * vec3(0.35, 0.12, 0.02); // liseré lumineux des gouttes
+        // flocons de piment (sombres) dans l'huile, sésame moulu (clair) dans le bouillon
+        oilCol = mix(oilCol, vec3(0.16, 0.012, 0.006), step(0.978, bh21(floor(q * 1500.))) * oil);
+        broth = mix(broth, vec3(0.80, 0.62, 0.38), step(0.988, bh21(floor(q * 1100.) + 4.)) * 0.7);
+        broth = mix(broth, vec3(0.30, 0.18, 0.08), step(0.99, bh21(floor(q * 1300.) + 8.)) * 0.7); // sésame grillé
+        diffuseColor.rgb = mix(broth, oilCol, oil * 0.88);
         float gOil = oil;`
       )
       .replace(
         "#include <roughnessmap_fragment>",
         `#include <roughnessmap_fragment>
-        roughnessFactor = mix(0.22, 0.04, gOil);`
+        roughnessFactor = mix(0.28, 0.035, gOil); // crème satinée, huile miroir`
       );
   };
   m.customProgramCacheKey = () => "ramen-broth";
@@ -208,13 +209,69 @@ export function Chopsticks() {
 }
 
 // bol blanc procédural + contenu du ramen Sketchfab + baguettes
+// Céramique « premium » : glaçure crème brillante (vernis) mouchetée de grès, glaçure qui s'affine et fonce un peu au
+// rebord, pied annulaire en argile brute mate. Textures canvas plaquées sur les UV du tour (u = tour, v = profil :
+// v = 0 au pied, v = 1 au centre du fond intérieur).
+const FOOT_V = 4.5 / (PROFILE.length - 1); // les 5 premiers points du profil = pied
+const RIM_V0 = 9 / (PROFILE.length - 1), RIM_V1 = 13 / (PROFILE.length - 1);
+function useCeramicMaps() {
+  return useMemo(() => {
+    const W = 1024, H = 512;
+    const mk = () => { const c = document.createElement("canvas"); c.width = W; c.height = H; return [c, c.getContext("2d")!] as const; };
+    const yOf = (v: number) => H * (1 - v); // CanvasTexture : flipY → v = 0 en bas
+    const r = rng(17);
+    // couleur
+    const [cc, g] = mk();
+    g.fillStyle = "#f2ede3"; g.fillRect(0, 0, W, H);
+    for (let i = 0; i < 7000; i++) { // mouchetures de grès (fer) très fines
+      const a = 0.06 + r() * 0.2, s = 0.5 + r() * 1.0;
+      g.fillStyle = `rgba(${90 + r() * 40},${70 + r() * 30},${55 + r() * 20},${a})`;
+      g.beginPath(); g.arc(r() * W, r() * H, s, 0, Math.PI * 2); g.fill();
+    }
+    // rebord : glaçure plus fine → teinte un peu plus chaude / sombre
+    const rim = g.createLinearGradient(0, yOf(RIM_V0), 0, yOf(RIM_V1));
+    rim.addColorStop(0, "rgba(150,120,90,0)"); rim.addColorStop(0.5, "rgba(150,120,90,0.22)"); rim.addColorStop(1, "rgba(150,120,90,0)");
+    g.fillStyle = rim; g.fillRect(0, yOf(RIM_V1), W, yOf(RIM_V0) - yOf(RIM_V1));
+    // pied : argile brute + ligne de coulure de glaçure irrégulière
+    g.fillStyle = "#c7b299"; g.fillRect(0, yOf(FOOT_V), W, H - yOf(FOOT_V));
+    for (let i = 0; i < 4000; i++) { g.fillStyle = `rgba(110,90,70,${0.1 + r() * 0.2})`; g.fillRect(r() * W, yOf(FOOT_V) + r() * (H - yOf(FOOT_V)), 1.5, 1.5); }
+    g.fillStyle = "#f2ede3";
+    for (let x = 0; x < W; x += 2) { const h = 3 + Math.abs(Math.sin(x * 0.05)) * 5 + r() * 4; g.fillRect(x, yOf(FOOT_V) - 1, 2, h); }
+    // masque glaçure (blanc) / argile (noir) → clearcoatMap ; rugosité : glaçure 0,28, argile 0,9
+    const [mc, mg] = mk();
+    mg.fillStyle = "#fff"; mg.fillRect(0, 0, W, H);
+    mg.fillStyle = "#000"; mg.fillRect(0, yOf(FOOT_V) + 6, W, H);
+    const [rc, rg] = mk();
+    rg.fillStyle = "rgb(72,72,72)"; rg.fillRect(0, 0, W, H);
+    rg.fillStyle = "rgb(230,230,230)"; rg.fillRect(0, yOf(FOOT_V) + 6, W, H);
+    const tex = (c: HTMLCanvasElement, srgb: boolean) => {
+      const t = new THREE.CanvasTexture(c);
+      t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8;
+      if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    };
+    return { map: tex(cc, true), clearcoatMap: tex(mc, false), roughnessMap: tex(rc, false) };
+  }, []);
+}
+
 export function RamenBowl() {
   const lathe = useMemo(() => PROFILE.map(([x, y]) => new THREE.Vector2(x, y)), []);
+  const ceramic = useCeramicMaps();
   return (
     <group>
       <mesh castShadow receiveShadow>
-        <latheGeometry args={[lathe, 48]} />
-        <meshStandardMaterial color="#f3efe6" roughness={0.65} metalness={0} side={THREE.DoubleSide} />
+        <latheGeometry args={[lathe, 96]} />
+        <meshPhysicalMaterial
+          map={ceramic.map}
+          roughnessMap={ceramic.roughnessMap}
+          roughness={1}
+          clearcoat={1}
+          clearcoatMap={ceramic.clearcoatMap}
+          clearcoatRoughness={0.06}
+          metalness={0}
+          envMapIntensity={1.1}
+          side={THREE.DoubleSide}
+        />
       </mesh>
       <mesh position={[0, RIM_Y, 0]} rotation={[Math.PI / 2, 0, 0]}>
         <torusGeometry args={[0.0851, 0.0011, 6, 48]} />
