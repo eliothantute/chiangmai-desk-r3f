@@ -83,7 +83,7 @@ export default function Diorama() {
 
       {/* souris saisie : rappel discret */}
       <div className={`pointer-events-none fixed bottom-6 left-1/2 z-20 -translate-x-1/2 rounded-full border border-zinc-900/20 bg-[#eae6df]/80 px-4 py-2 font-mono text-xs uppercase tracking-wider text-zinc-900 backdrop-blur transition ${grabbed ? "opacity-100" : "opacity-0"}`}>
-        Souris en main — clique pour agir · Échap pour la lâcher
+        Souris en main — pointe l’écran pour l’utiliser · clic ailleurs pour la lâcher
       </div>
 
       {/* site en direct : retour à la liste + ouverture dans un vrai onglet */}

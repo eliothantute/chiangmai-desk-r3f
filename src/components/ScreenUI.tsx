@@ -125,6 +125,9 @@ export default function ScreenUI() {
       if (deskCursor.active && o > 0.5 && !realHover.current) {
         const i = rowAt(deskCursor.v);
         if (i !== hover.current) { hover.current = i; draw(ctx, i); tex.needsUpdate = true; }
+      } else if (!deskCursor.active && !realHover.current && hover.current >= 0) {
+        // curseur sorti de l'écran ou souris lâchée : plus de surbrillance
+        hover.current = -1; draw(ctx, -1); tex.needsUpdate = true;
       }
     }
   });

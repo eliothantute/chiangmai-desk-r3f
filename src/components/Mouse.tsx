@@ -6,11 +6,21 @@ import * as THREE from "three";
 import { DESK_CLICK, GRAB_CHANGED, deskCursor, notebook, scroll, site } from "@/lib/scroll";
 import { useTap } from "@/lib/useTap";
 
-// Souris du bureau : un clic dessus la « saisit » ; elle suit alors la vraie souris presque instantanément et le curseur
-// de l'écran du MacBook avec elle (deskCursor → ScreenUI). Chaque clic suivant = clic de la souris du bureau
-// (bouton enfoncé, LED plus vive). Échap ou un nouveau clic sur la souris la relâche.
+// Souris du bureau : un clic dessus la « saisit ». Ensuite, quand le vrai curseur survole l'écran du MacBook, la flèche
+// dessinée sur l'écran se place exactement dessous (deskCursor → ScreenUI) et la souris du bureau bouge en miroir sur
+// la table. Hors de l'écran : flèche masquée, vrai curseur visible, la souris reste où elle est. Un clic sur l'écran =
+// clic de la souris du bureau (bouton enfoncé, LED plus vive) ; un clic ailleurs ou Échap la relâche — elle reste
+// alors à l'endroit où on l'a laissée.
 // Le modèle est dessiné à l'échelle « brief » (coque de 22 cm) : `scale` (0,53) le ramène à ~12 cm.
-const RANGE_X = 0.035, RANGE_Z = 0.018; // amplitude du déplacement sur la table (m)
+const RANGE_X = 0.05, RANGE_Z = 0.03; // demi-amplitude du déplacement sur la table (m) quand le curseur balaie l'écran
+// dalle de l'écran (comme ScreenUI) : centre, inclinaison −18° en X, 0,286 × 0,186 m
+const SCREEN_C = new THREE.Vector3(0, 0.122, -0.24);
+const TILT = (-18 * Math.PI) / 180;
+const SCREEN_N = new THREE.Vector3(0, -Math.sin(TILT), Math.cos(TILT));
+const SCREEN_UP = new THREE.Vector3(0, Math.cos(TILT), Math.sin(TILT));
+const SCREEN_W = 0.286, SCREEN_H = 0.186;
+const screenPlane = new THREE.Plane().setFromNormalAndCoplanarPoint(SCREEN_N, SCREEN_C);
+const hit = new THREE.Vector3();
 const ACTIVE_FROM = 0.25; // saisissable une fois passé derrière l'écran
 
 export function Mouse({
@@ -30,30 +40,47 @@ export function Mouse({
   const press = useRef(0); // 1 au clic, retombe à 0
 
   const hovered = useRef(false);
+  const offset = useRef({ x: 0, z: 0 }); // décalage courant depuis `position` (conservé quand on la lâche)
+  const onScreen = useRef(false);
+  const suppressTap = useRef(false); // le pointerdown qui relâche ne doit pas re-saisir au pointerup
   const setGrab = (on: boolean) => {
     if (deskCursor.grabbed === on) return;
     deskCursor.grabbed = on;
-    document.body.style.cursor = on ? "none" : hovered.current ? "pointer" : "";
+    if (!on) { deskCursor.active = false; onScreen.current = false; }
+    document.body.style.cursor = on ? "" : hovered.current ? "pointer" : "";
     window.dispatchEvent(new Event(GRAB_CHANGED));
   };
-  // clic sur la souris : saisir / relâcher
+  // clic sur la souris : la saisir (la relâche se fait au pointerdown, voir plus bas)
   const tap = useTap((e) => {
+    if (suppressTap.current) { suppressTap.current = false; return; }
     if (scroll.progress < ACTIVE_FROM || notebook.open || site.index >= 0) return;
     e.stopPropagation();
-    setGrab(!deskCursor.grabbed);
+    if (!deskCursor.grabbed) setGrab(true);
   });
 
   useEffect(() => {
-    // une fois saisie, tout clic (hors clic de relâche sur la souris elle-même) est un clic de la souris du bureau
+    // saisie : clic avec le curseur sur l'écran = clic de la souris du bureau ; clic ailleurs (vide, objet, souris) = la lâcher
     const down = () => {
-      if (!deskCursor.active) return;
-      press.current = 1;
-      requestAnimationFrame(() => { if (deskCursor.active) window.dispatchEvent(new Event(DESK_CLICK)); });
+      if (!deskCursor.grabbed) return;
+      if (deskCursor.active) {
+        press.current = 1;
+        requestAnimationFrame(() => { if (deskCursor.active) window.dispatchEvent(new Event(DESK_CLICK)); });
+      } else {
+        suppressTap.current = true;
+        setGrab(false);
+      }
     };
+    const up = () => requestAnimationFrame(() => { suppressTap.current = false; });
     const key = (e: KeyboardEvent) => e.key === "Escape" && setGrab(false);
     window.addEventListener("pointerdown", down, true);
+    window.addEventListener("pointerup", up);
     window.addEventListener("keydown", key);
-    return () => { window.removeEventListener("pointerdown", down, true); window.removeEventListener("keydown", key); setGrab(false); };
+    return () => {
+      window.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("keydown", key);
+      setGrab(false);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -63,17 +90,31 @@ export function Mouse({
     const available = scroll.progress >= ACTIVE_FROM && !notebook.open && site.index < 0;
     if (!available && deskCursor.grabbed) setGrab(false);
     const active = deskCursor.grabbed && available;
-    deskCursor.active = active;
-    const px = THREE.MathUtils.clamp(state.pointer.x, -1, 1), py = THREE.MathUtils.clamp(state.pointer.y, -1, 1);
-    const tx = position[0] + (active ? px * RANGE_X : 0);
-    const tz = position[2] + (active ? -py * RANGE_Z : 0); // pousser la souris vers l'avant = curseur vers le haut
+    // le vrai curseur est-il sur la dalle de l'écran ? (rayon caméra → plan de l'écran → coordonnées u, v)
+    let over = false;
+    if (active) {
+      state.raycaster.setFromCamera(state.pointer, state.camera);
+      if (state.raycaster.ray.intersectPlane(screenPlane, hit)) {
+        hit.sub(SCREEN_C);
+        const u = 0.5 + hit.x / SCREEN_W, v = 0.5 + hit.dot(SCREEN_UP) / SCREEN_H;
+        over = u >= 0 && u <= 1 && v >= 0 && v <= 1;
+        if (over) {
+          deskCursor.u = u; deskCursor.v = v;
+          // la souris du bureau bouge en miroir (pousser vers l'avant = curseur vers le haut)
+          offset.current.x = (u - 0.5) * 2 * RANGE_X;
+          offset.current.z = -(v - 0.5) * 2 * RANGE_Z;
+        }
+      }
+    }
+    if (over !== onScreen.current) {
+      onScreen.current = over;
+      document.body.style.cursor = over ? "none" : ""; // sur l'écran, la flèche dessinée remplace le vrai curseur
+    }
+    deskCursor.active = active && over;
     const k = 1 - Math.exp(-delta * 70); // quasi instantané (≈ 0,6 par image à 60 i/s)
     const prevX = groupRef.current.position.x, prevZ = groupRef.current.position.z;
-    groupRef.current.position.x = THREE.MathUtils.lerp(prevX, tx, k);
-    groupRef.current.position.z = THREE.MathUtils.lerp(prevZ, tz, k);
-    // curseur de l'écran : même position normalisée que la souris dans sa zone
-    deskCursor.u = 0.5 + (groupRef.current.position.x - position[0]) / RANGE_X / 2;
-    deskCursor.v = 0.5 - (groupRef.current.position.z - position[2]) / RANGE_Z / 2;
+    groupRef.current.position.x = THREE.MathUtils.lerp(prevX, position[0] + offset.current.x, k);
+    groupRef.current.position.z = THREE.MathUtils.lerp(prevZ, position[2] + offset.current.z, k);
 
     // clic : la coque s'enfonce d'un poil, la molette tourne quand la souris bouge
     press.current = Math.max(0, press.current - delta * 6);
