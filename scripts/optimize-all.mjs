@@ -13,7 +13,7 @@ const MODELS = {
   // modèles IA (Tripo) : décimation + échelle réelle (m) + pose au sol
   noodles_bowl: ["--simplify", "--tris", "30000", "--tex", "1024", "--scale", "0.277", "--ground"],
   // bol Sketchfab/Tripo (déjà léger : 17,7k tris), Ø ≈ 18 cm
-  noodles_bowl_sf: ["--tex", "1024", "--tex-rm", "512", "--scale", "0.18", "--ground"],
+  noodles_bowl_sf: ["--tex", "2048", "--tex-rm", "1024", "--scale", "0.18", "--ground"],
   lays_bag: ["--simplify", "--tris", "30000", "--tex", "1024", "--tex-rm", "512", "--scale", "0.24", "--ground"],
   // figurine ~4,5 cm de haut, souris ~11,5 cm de long
   mini_figurine: ["--simplify", "--tris", "15000", "--tex", "1024", "--tex-rm", "512", "--scale", "0.045", "--ground"],

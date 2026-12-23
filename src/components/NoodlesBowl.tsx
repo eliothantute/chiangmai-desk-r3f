@@ -57,7 +57,8 @@ function Chopstick({ from, to, color }: { from: [number, number, number]; to: [n
     <mesh position={pos} quaternion={quat} castShadow receiveShadow>
       {/* effilée : pointe (bas du cylindre, côté bol) plus fine que le manche */}
       <cylinderGeometry args={[0.0034, 0.0017, len, 10]} />
-      <meshStandardMaterial color={color} roughness={0.55} metalness={0} />
+      {/* laque : couleur profonde + vernis brillant */}
+      <meshPhysicalMaterial color={color} roughness={0.4} metalness={0} clearcoat={1} clearcoatRoughness={0.08} />
     </mesh>
   );
 }
@@ -98,10 +99,17 @@ function keepContent(root: THREE.Object3D) {
 // d'huile rouge (Voronoï) avec liseré clair, huile accumulée contre la paroi, paillettes de piment ; vernis (clearcoat)
 // très lisse pour l'aspect luisant, rugosité plus faible sur l'huile. L'huile dérive très lentement (uTime).
 const BROTH_R = 0.0795, RAMEN_BROTH_Y = 0.067;
-const brothUniforms = { uTime: { value: 0 } };
+const brothUniforms = {
+  uTime: { value: 0 },
+  // empreinte des garnitures dans le bouillon (calculée au chargement du ramen, voir contactMap) : noir = rien
+  uContact: { value: new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1) as THREE.Texture },
+};
+brothUniforms.uContact.value.needsUpdate = true;
+const broth = { mesh: null as THREE.Mesh | null };
 
 const BROTH_GLSL = /* glsl */ `
 uniform float uTime;
+uniform sampler2D uContact;
 varying vec2 vBroth;
 float bh21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float bnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
@@ -146,7 +154,7 @@ function brothMaterial() {
         // rāyu : larges nappes d'huile pimentée rouge + gouttes, anneau épais contre la paroi
         float pools = smoothstep(0.46, 0.62, bfbm(q * 34. + 3.));
         vec2 d1 = bdrops(q * 110., 0.38);
-        vec2 d2 = bdrops(q * 260. + 3.7, 0.3);
+        vec2 d2 = bdrops(q * 260. + 3.7, 0.16);
         float edge = smoothstep(0.8, 0.98, rr) * (0.65 + 0.35 * bnoise(q * 260.));
         float oil = clamp(max(max(pools, edge), max(d1.x, d2.x * 0.85)), 0., 1.);
         float rim = max(d1.y, d2.y);
@@ -156,7 +164,11 @@ function brothMaterial() {
         oilCol = mix(oilCol, vec3(0.16, 0.012, 0.006), step(0.978, bh21(floor(q * 1500.))) * oil);
         broth = mix(broth, vec3(0.80, 0.62, 0.38), step(0.988, bh21(floor(q * 1100.) + 4.)) * 0.7);
         broth = mix(broth, vec3(0.30, 0.18, 0.08), step(0.99, bh21(floor(q * 1300.) + 8.)) * 0.7); // sésame grillé
-        diffuseColor.rgb = mix(broth, oilCol, oil * 0.88);
+        // garnitures : l'huile se rassemble en liseré autour de chacune, ombre de contact là où elles trempent
+        float ct = texture2D(uContact, vBroth / ${(2 * BROTH_R).toFixed(4)} + 0.5).r;
+        float ring = smoothstep(0.06, 0.22, ct) * (1. - smoothstep(0.4, 0.75, ct));
+        oil = max(oil, ring * 0.9);
+        diffuseColor.rgb = mix(broth, oilCol, oil * 0.88) * mix(1., 0.45, smoothstep(0.3, 0.85, ct));
         float gOil = oil;`
       )
       .replace(
@@ -173,10 +185,75 @@ function Broth() {
   const mat = useMemo(brothMaterial, []);
   useFrame((st) => { brothUniforms.uTime.value = st.clock.elapsedTime; });
   return (
-    <mesh position={[0, RAMEN_BROTH_Y, 0]} rotation={[-Math.PI / 2, 0, 0]} material={mat} receiveShadow>
+    <mesh ref={(m) => { broth.mesh = m; }} position={[0, RAMEN_BROTH_Y, 0]} rotation={[-Math.PI / 2, 0, 0]} material={mat} receiveShadow>
       <circleGeometry args={[BROTH_R, 64]} />
     </mesh>
   );
+}
+
+// Matériau des garnitures : brillant « mouillé » (tare, bouillon) via un vernis léger
+// et jaune d'œuf (que l'ACES poussait au rouge vif) ramené à un ambre orangé crédible.
+function foodMaterial(src: THREE.MeshStandardMaterial) {
+  if (src.map) src.map.anisotropy = 8;
+  const m = new THREE.MeshPhysicalMaterial({
+    name: src.name, map: src.map, normalMap: src.normalMap, normalScale: src.normalScale,
+    metalness: 0, roughness: 0.45, clearcoat: 0.2, clearcoatRoughness: 0.14, envMapIntensity: 0.6, // vernis léger : brillance sans voile blanc
+  });
+  m.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader
+      .replace("#include <common>", /* glsl */ `#include <common>
+        vec3 fHsv(vec3 c){ vec4 K = vec4(0., -1./3., 2./3., -1.); vec4 p = mix(vec4(c.bg, K.wz), vec4(c.gb, K.xy), step(c.b, c.g));
+          vec4 q = mix(vec4(p.xyw, c.r), vec4(c.r, p.yzx), step(p.x, c.r)); float d = q.x - min(q.w, q.y);
+          return vec3(abs(q.z + (q.w - q.y) / (6. * d + 1e-4)), d / (q.x + 1e-4), q.x); } // 1e-4 : 1e-10 vaut 0 en mediump → NaN sur les pixels noirs
+        vec3 fRgb(vec3 c){ vec3 p = abs(fract(c.xxx + vec3(1., 2./3., 1./3.)) * 6. - 3.); return c.z * mix(vec3(1.), clamp(p - 1., 0., 1.), c.y); }`)
+      .replace("#include <map_fragment>", /* glsl */ `#include <map_fragment>
+        {
+          vec3 sc = pow(max(diffuseColor.rgb, 0.), vec3(1. / 2.2)), h = fHsv(sc);
+          // jaune d'œuf : orange-rouge pur dans la texture (teinte 0,02–0,06, saturation ≈ 1) que l'ACES pousse au rouge →
+          // ramené vers l'ambre ; les nouilles / le chashu (teinte ≈ 0,08–0,09) et le rose du naruto ne sont pas touchés
+          float yolk = smoothstep(0.88, 0.95, h.y) * smoothstep(0.012, 0.024, h.x) * (1. - smoothstep(0.058, 0.07, h.x))
+            * smoothstep(0.54, 0.6, h.z); // la croûte du chashu a la même teinte mais elle est plus sombre
+          vec3 hy = vec3(mix(h.x, 0.072, yolk), h.y * mix(1., 0.9, yolk), h.z * mix(1., 1.25, yolk));
+          diffuseColor.rgb = pow(clamp(fRgb(vec3(fract(hy.x), clamp(hy.yz, 0., 1.))), 0., 1.), vec3(2.2));
+        }`);
+  };
+  m.customProgramCacheKey = () => "ramen-food";
+  return m;
+}
+
+// Empreinte des garnitures dans le bouillon : les sommets du ramen proches de la surface sont projetés sur le disque
+// du bouillon et « tamponnés » dans une petite texture floutée (ombre de contact + liseré d'huile dans le shader).
+function contactMap(sc: THREE.Object3D) {
+  const disc = broth.mesh;
+  if (!disc) return;
+  sc.updateWorldMatrix(true, true);
+  disc.updateWorldMatrix(true, false);
+  const toDisc = new THREE.Matrix4().copy(disc.matrixWorld).invert(), m = new THREE.Matrix4(), v = new THREE.Vector3();
+  const S = 256, R = BROTH_R;
+  const c = document.createElement("canvas"); c.width = c.height = S;
+  const g = c.getContext("2d")!;
+  g.fillStyle = "#000"; g.fillRect(0, 0, S, S);
+  g.fillStyle = "rgba(255,255,255,0.22)";
+  sc.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.geometry.index) return;
+    m.multiplyMatrices(toDisc, mesh.matrixWorld);
+    const pos = mesh.geometry.attributes.position, idx = mesh.geometry.index.array, used = new Uint8Array(pos.count);
+    for (let i = 0; i < idx.length; i++) used[idx[i]] = 1; // seulement les triangles gardés par keepContent
+    for (let i = 0; i < pos.count; i++) {
+      if (!used[i]) continue;
+      v.fromBufferAttribute(pos, i).applyMatrix4(m); // repère du disque : xy = surface, z = hauteur au-dessus
+      if (v.z < -0.004 || v.z > 0.007) continue;
+      const px = (v.x / (2 * R) + 0.5) * S, py = (1 - (v.y / (2 * R) + 0.5)) * S;
+      g.beginPath(); g.arc(px, py, 2.2, 0, Math.PI * 2); g.fill();
+    }
+  });
+  const out = document.createElement("canvas"); out.width = out.height = S;
+  const og = out.getContext("2d")!;
+  og.filter = "blur(4px)"; og.drawImage(c, 0, 0);
+  const t = new THREE.CanvasTexture(out);
+  brothUniforms.uContact.value.dispose();
+  brothUniforms.uContact.value = t;
 }
 
 function RamenContent() {
@@ -184,11 +261,12 @@ function RamenContent() {
     keepContent(sc);
     normalizer("food")(sc);
     sc.traverse((o) => {
-      const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
-      if (!m?.isMeshStandardMaterial) return;
-      m.roughness = 0.45; // garnitures légèrement humides
-      m.envMapIntensity = 0.6;
+      const mesh = o as THREE.Mesh;
+      const m = mesh.material as THREE.MeshStandardMaterial | undefined;
+      if (!mesh.isMesh || !m?.isMeshStandardMaterial) return;
+      mesh.material = foodMaterial(m);
     });
+    contactMap(sc);
   }, []);
   return (
     <group position={[0, CONTENT_Y, 0]} rotation={[0, CONTENT_ROT, 0]} scale={CONTENT_SCALE}>
