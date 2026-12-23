@@ -16,6 +16,23 @@ import { SOUND_CHANGED, isSoundOn, play, playWhoosh, setSound, stopSoundEngine }
 const DioramaScene = dynamic(() => import("./DioramaScene"), { ssr: false });
 
 
+const ICON_BTN =
+  "flex h-10 w-10 items-center justify-center rounded-full border border-zinc-900/30 bg-[#eae6df]/70 text-zinc-900 backdrop-blur transition hover:bg-zinc-900 hover:text-white";
+// icônes au trait, 18 px, épaisseur 1,6 (dessinées ici : pas de dépendance)
+const Svg = ({ children }: { children: React.ReactNode }) => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
+);
+const MoonIcon = () => <Svg><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z" /></Svg>;
+const SunIcon = () => (
+  <Svg>
+    <circle cx="12" cy="12" r="4" />
+    <path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4" />
+  </Svg>
+);
+const Speaker = () => <path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" />;
+const SoundOnIcon = () => <Svg><Speaker /><path d="M15.5 9.5a3.5 3.5 0 0 1 0 5M18 7a7 7 0 0 1 0 10" /></Svg>;
+const SoundOffIcon = () => <Svg><Speaker /><path d="M16 9.5l5 5M21 9.5l-5 5" /></Svg>;
+
 export default function Diorama() {
   const container = useRef<HTMLDivElement>(null);
   const [nbOpen, setNbOpen] = useState(false);
@@ -120,24 +137,26 @@ export default function Diorama() {
         />
       )}
 
-      {/* jour / nuit */}
-      <button
-        onClick={() => window.dispatchEvent(new Event(TOGGLE_NIGHT))}
-        aria-label={night ? "Passer en mode jour" : "Passer en mode nuit"}
-        className={`fixed left-6 top-6 z-20 ${siteIdx >= 0 ? "pointer-events-none opacity-0" : ""} rounded-full border border-zinc-900/30 bg-[#eae6df]/70 px-4 py-2 font-mono text-xs uppercase tracking-wider text-zinc-900 backdrop-blur transition hover:bg-zinc-900 hover:text-white`}
-      >
-        {night ? "☀ Jour" : "☾ Nuit"}
-      </button>
-
-      {/* son (coupé par défaut) */}
-      <button
-        onClick={() => setSound(!soundOn)}
-        aria-pressed={soundOn}
-        aria-label={soundOn ? "Couper le son" : "Activer le son"}
-        className={`fixed left-[7.5rem] top-6 z-20 rounded-full border border-zinc-900/30 bg-[#eae6df]/70 px-4 py-2 font-mono text-xs uppercase tracking-wider text-zinc-900 backdrop-blur transition hover:bg-zinc-900 hover:text-white ${siteIdx >= 0 ? "pointer-events-none opacity-0" : ""}`}
-      >
-        {soundOn ? "♪ Son on" : "♪ Son off"}
-      </button>
+      {/* jour / nuit + son : icônes rondes (libellé au survol via title, et pour les lecteurs d'écran via aria-label) */}
+      <div className={`fixed left-6 top-6 z-20 flex gap-2 transition ${siteIdx >= 0 ? "pointer-events-none opacity-0" : ""}`}>
+        <button
+          onClick={() => window.dispatchEvent(new Event(TOGGLE_NIGHT))}
+          aria-label={night ? "Passer en mode jour" : "Passer en mode nuit"}
+          title={night ? "Mode jour" : "Mode nuit"}
+          className={ICON_BTN}
+        >
+          {night ? <SunIcon /> : <MoonIcon />}
+        </button>
+        <button
+          onClick={() => setSound(!soundOn)}
+          aria-pressed={soundOn}
+          aria-label={soundOn ? "Couper le son" : "Activer le son"}
+          title={soundOn ? "Couper le son" : "Activer le son"}
+          className={ICON_BTN}
+        >
+          {soundOn ? <SoundOnIcon /> : <SoundOffIcon />}
+        </button>
+      </div>
 
       <button
         onClick={() => window.dispatchEvent(new Event(CLOSE_NOTEBOOK))}
