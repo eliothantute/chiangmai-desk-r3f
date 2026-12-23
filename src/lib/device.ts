@@ -1,5 +1,5 @@
 // Mode « lite » (mobiles, surtout iPhone à 3–4 Go de RAM : Safari / Chrome iOS ferment l'onglet au-delà de leur quota
-// mémoire) : pas de post-traitement, pas de vidéo sur l'écran, pas d'ombres temps réel, textures plafonnées à 1024 px.
+// mémoire) : pas de post-traitement, pas de vidéo sur l'écran, pas d'ombres temps réel, pas de normal maps IA.
 // Forçable pour tester : ?lite=1 / ?lite=0.
 function detect() {
   if (typeof window === "undefined") return false;
@@ -9,4 +9,3 @@ function detect() {
   return matchMedia("(pointer: coarse)").matches || Math.min(screen.width, screen.height) < 600;
 }
 export const LITE = detect();
-export const LITE_MAX_TEX = 1024;

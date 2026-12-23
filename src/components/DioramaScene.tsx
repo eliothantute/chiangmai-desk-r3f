@@ -21,7 +21,7 @@ import Steam from "./Steam";
 import { PLACEMENT, POCARI_TARGET, TABLE_POSE } from "@/lib/cameraKeyframes";
 import { normalizer } from "@/lib/tuneModel";
 import { attachScreenVideo } from "@/lib/screenVideo";
-import { LITE, LITE_MAX_TEX } from "@/lib/device";
+import { LITE } from "@/lib/device";
 
 // Rendu « studio » clair (jour). Toutes les valeurs d'ambiance sont ici pour pouvoir basculer vers un futur mode « Nuit Chiang Mai ».
 // La scène est en mètres réels (table 1,24 m) : les distances (fog, lumière, ombres) sont à l'échelle de la scène.
@@ -146,14 +146,15 @@ function Scene({ quality, mobile }: { quality: 0 | 1 | 2; mobile: boolean }) {
 
 const MOBILE = LITE; // mobile / tablette (voir src/lib/device.ts)
 
-// Mode lite : plafonne les textures à LITE_MAX_TEX px et retire les normal maps des modèles IA, au fil des chargements
-// (les .glb arrivent de façon asynchrone ; une texture déjà envoyée au GPU est ré-uploadée en plus petit).
+// Mode lite : retire les normal maps des modèles IA au fil des chargements (les .glb arrivent de façon asynchrone).
+// NB : on ne réduit PAS les textures ici — une texture déjà envoyée au GPU garde sa taille d'allocation (texStorage) :
+// une image plus petite ré-uploadée n'en remplit qu'un coin (écran « en double », tout brouillé).
 function LiteTextures() {
   const scene = useThree((st) => st.scene);
   const done = useRef(new WeakSet<object>());
   const frame = useRef(0);
   useFrame(() => {
-    // toutes les 15 images pendant ~30 s (le temps que tous les .glb et textures soient chargés)
+    // toutes les 15 images pendant ~30 s (le temps que tous les .glb soient chargés)
     if (frame.current++ % 15 !== 0 || frame.current > 1800) return;
     scene.traverse((o) => {
       const mesh = o as THREE.Mesh;
@@ -162,26 +163,10 @@ function LiteTextures() {
         if (done.current.has(m)) continue;
         done.current.add(m);
         if (m.normalMap && m.name.startsWith("tripo")) { m.normalMap = null; m.needsUpdate = true; }
-        for (const k of ["map", "emissiveMap", "roughnessMap", "metalnessMap", "aoMap"] as const) {
-          const t = m[k] as THREE.Texture | null;
-          if (t && !done.current.has(t)) { done.current.add(t); shrink(t); }
-        }
       }
     });
   });
   return null;
-}
-function shrink(t: THREE.Texture) {
-  const im = t.image as { width?: number; height?: number; close?: () => void } | undefined;
-  if (!im?.width || !im.height || (t as THREE.VideoTexture).isVideoTexture) return;
-  const k = LITE_MAX_TEX / Math.max(im.width, im.height);
-  if (k >= 1) return;
-  const c = document.createElement("canvas");
-  c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
-  c.getContext("2d")!.drawImage(im as CanvasImageSource, 0, 0, c.width, c.height);
-  im.close?.(); // ImageBitmap d'origine libéré
-  t.image = c;
-  t.needsUpdate = true;
 }
 
 export default function DioramaScene() {
