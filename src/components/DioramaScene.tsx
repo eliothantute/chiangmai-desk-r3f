@@ -17,6 +17,7 @@ import { Mouse } from "./Mouse";
 import { PocariBottle } from "./PocariBottle";
 import { ToiletPaper } from "./ToiletPaper";
 import { RamenBowl } from "./NoodlesBowl";
+import { Ambience, Sunlight } from "./Ambience";
 import Steam from "./Steam";
 import { PLACEMENT, POCARI_TARGET, TABLE_POSE } from "@/lib/cameraKeyframes";
 import { normalizer } from "@/lib/tuneModel";
@@ -42,8 +43,8 @@ export const SCENE_CONFIG = {
 
 // Halo de l'écran : le MacBook est la source de lumière « froide » de la scène (rebond bleu/rose sur clavier, carnet, bouteille).
 // Position/normale de la dalle : voir cameraKeyframes.ts (centre ≈ (0, 0.114, -0.237), normale ≈ (0, 0.31, 0.95)).
-function ScreenGlow() {
-  const ref = useRef<THREE.RectAreaLight>(null);
+function ScreenGlow({ lightRef }: { lightRef: React.RefObject<THREE.RectAreaLight | null> }) {
+  const ref = lightRef;
   useLayoutEffect(() => {
     RectAreaLightUniformsLib.init();
   }, []);
@@ -68,6 +69,12 @@ function AutoClear({ on }: { on: boolean }) {
 
 function Scene({ quality, mobile }: { quality: 0 | 1 | 2; mobile: boolean }) {
   const bowl = PLACEMENT.bowl;
+  const refs = {
+    ambient: useRef<THREE.AmbientLight>(null),
+    hemi: useRef<THREE.HemisphereLight>(null),
+    dir: useRef<THREE.DirectionalLight>(null),
+    glow: useRef<THREE.RectAreaLight>(null),
+  };
   return (
     <>
       {/* fond studio doux + brouillard assorti (remplace le dôme sombre et le mur en lattes) */}
@@ -75,9 +82,10 @@ function Scene({ quality, mobile }: { quality: 0 | 1 | 2; mobile: boolean }) {
       <fog attach="fog" args={[SCENE_CONFIG.background, SCENE_CONFIG.fogNear, SCENE_CONFIG.fogFar]} />
 
       {/* éclairage studio : ciel/sol doux + clé chaude qui porte les ombres */}
-      <ambientLight intensity={SCENE_CONFIG.ambientIntensity} />
-      <hemisphereLight args={["#f0f9ff", "#e7e5e4", SCENE_CONFIG.hemisphereIntensity]} />
+      <ambientLight ref={refs.ambient} intensity={SCENE_CONFIG.ambientIntensity} />
+      <hemisphereLight ref={refs.hemi} args={["#f0f9ff", "#e7e5e4", SCENE_CONFIG.hemisphereIntensity]} />
       <directionalLight
+        ref={refs.dir}
         position={[1.2, 2.1, 1.5]}
         intensity={SCENE_CONFIG.dirLightIntensity}
         color="#fff5e6"
@@ -93,7 +101,14 @@ function Scene({ quality, mobile }: { quality: 0 | 1 | 2; mobile: boolean }) {
         shadow-camera-near={0.5}
         shadow-camera-far={5}
       />
-      <ScreenGlow />
+      <ScreenGlow lightRef={refs.glow} />
+      {/* soleil filtré par des palmes (ombres de feuilles qui bougent) — desktop seulement (ombres coupées en lite) */}
+      {!mobile && <Sunlight />}
+      {/* jour ↔ nuit (bouton de Diorama.tsx) */}
+      <Ambience
+        refs={refs}
+        base={{ ambient: mobile ? SCENE_CONFIG.ambientIntensity : 0.05, hemi: mobile ? SCENE_CONFIG.hemisphereIntensity : SCENE_CONFIG.hemisphereIntensity * 0.5, dir: mobile ? SCENE_CONFIG.dirLightIntensity : SCENE_CONFIG.dirLightIntensity * 0.45, env: SCENE_CONFIG.envIntensity, glow: SCENE_CONFIG.screenGlow }}
+      />
       <Environment resolution={mobile ? 128 : 256} frames={1} environmentIntensity={SCENE_CONFIG.envIntensity}>
         <Lightformer intensity={2} position={[0, 5, 1]} rotation-x={Math.PI / 2} scale={[10, 5, 1]} color="#ffffff" />
         <Lightformer intensity={1.5} position={[-5, 2, -2]} rotation-y={Math.PI / 2} scale={[8, 4, 1]} color="#dbeafe" />

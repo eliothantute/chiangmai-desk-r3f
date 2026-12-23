@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { GRAB_CHANGED, deskCursor, notebook, scroll } from "@/lib/scroll";
 import { CLOSE_NOTEBOOK, OPEN_NOTEBOOK } from "@/lib/notebook";
 import { CLOSE_SITE, OPEN_SITE, PROJECTS } from "@/lib/projects";
+import { NIGHT_CHANGED, TOGGLE_NIGHT, ambience } from "@/lib/ambience";
 
 const DioramaScene = dynamic(() => import("./DioramaScene"), { ssr: false });
 
@@ -17,6 +18,7 @@ export default function Diorama() {
   const [nbOpen, setNbOpen] = useState(false);
   const [siteIdx, setSiteIdx] = useState(-1);
   const [grabbed, setGrabbed] = useState(false);
+  const [night, setNight] = useState(false);
 
   useEffect(() => {
     gsap.registerPlugin(ScrollTrigger);
@@ -41,6 +43,8 @@ export default function Diorama() {
     window.addEventListener(CLOSE_NOTEBOOK, close);
     const grab = () => setGrabbed(deskCursor.grabbed);
     window.addEventListener(GRAB_CHANGED, grab);
+    const nightChanged = () => setNight(ambience.target > 0.5);
+    window.addEventListener(NIGHT_CHANGED, nightChanged);
     window.addEventListener(OPEN_SITE, openSite);
     window.addEventListener(CLOSE_SITE, closeSite);
     window.addEventListener("keydown", key);
@@ -57,6 +61,7 @@ export default function Diorama() {
       window.removeEventListener(OPEN_NOTEBOOK, open);
       window.removeEventListener(CLOSE_NOTEBOOK, close);
       window.removeEventListener(GRAB_CHANGED, grab);
+      window.removeEventListener(NIGHT_CHANGED, nightChanged);
       window.removeEventListener(OPEN_SITE, openSite);
       window.removeEventListener(CLOSE_SITE, closeSite);
       window.removeEventListener("keydown", key);
@@ -73,6 +78,15 @@ export default function Diorama() {
       <div className="fixed inset-0">
         <DioramaScene />
       </div>
+
+      {/* jour / nuit */}
+      <button
+        onClick={() => window.dispatchEvent(new Event(TOGGLE_NIGHT))}
+        aria-label={night ? "Passer en mode jour" : "Passer en mode nuit"}
+        className="fixed left-6 top-6 z-20 rounded-full border border-zinc-900/30 bg-[#eae6df]/70 px-4 py-2 font-mono text-xs uppercase tracking-wider text-zinc-900 backdrop-blur transition hover:bg-zinc-900 hover:text-white"
+      >
+        {night ? "☀ Jour" : "☾ Nuit"}
+      </button>
 
       <button
         onClick={() => window.dispatchEvent(new Event(CLOSE_NOTEBOOK))}
