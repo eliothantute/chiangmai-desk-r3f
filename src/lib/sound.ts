@@ -61,6 +61,18 @@ export const sfx = {
   knock: () => { tone(110, 0.35, 0.002, 0.16, "sine", 0, 70); burst(400, 1, 0.2, 0.001, 0.07, "lowpass"); },
   paper: () => { burst(3200, 0.8, 0.09, 0.04, 0.32); burst(1600, 1.2, 0.05, 0.02, 0.2, "bandpass", 0.08); },
   page: () => { burst(2200, 0.7, 0.1, 0.08, 0.35); },
+  // fermeture : souffle d'air chassé, puis « thock » feutré grave (aimants) + petit clic aigu, très bref
+  lidClose: () => {
+    burst(900, 0.7, 0.05, 0.05, 0.12, "bandpass", -0.0);
+    tone(78, 0.42, 0.002, 0.2, "sine", 0.02, 52);
+    burst(260, 0.9, 0.22, 0.001, 0.09, "lowpass", 0.02);
+    burst(3400, 3, 0.06, 0.001, 0.02, "bandpass", 0.025);
+  },
+  // ouverture : petit décollement magnétique + friction douce de la charnière
+  lidOpen: () => {
+    burst(2600, 4, 0.05, 0.001, 0.015);
+    burst(700, 6, 0.035, 0.12, 0.45, "bandpass", 0.03);
+  },
   whoosh: (reverse = false) => {
     if (!ctx || !master) return;
     const t = ctx.currentTime, s = src(), f = ctx.createBiquadFilter(), g = ctx.createGain();

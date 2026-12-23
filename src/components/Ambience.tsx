@@ -4,6 +4,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { NIGHT_CHANGED, TOGGLE_NIGHT, ambience } from "@/lib/ambience";
+import { laptop } from "@/lib/laptop";
 
 // ——— Soleil filtré par des palmes ———
 // Une SpotLight chaude projette une silhouette de feuillage (texture canvas, `light.map` : nécessite castShadow).
@@ -137,8 +138,8 @@ export function Ambience({ refs, base }: { refs: AmbienceRefs; base: { ambient: 
   useFrame((_, dt) => {
     ambience.night = THREE.MathUtils.damp(ambience.night, ambience.target, 1.6, dt);
     if (Math.abs(ambience.night - ambience.target) < 1e-3) ambience.night = ambience.target;
-    const n = ambience.night, L = ambience.lamp;
-    const key = n * 1000 + L;
+    const n = ambience.night, L = ambience.lamp, lid = laptop.c;
+    const key = n * 1000 + L + lid * 1e6;
     if (key === last.current) return;
     last.current = key;
     const e = n * n * (3 - 2 * n);
@@ -151,7 +152,8 @@ export function Ambience({ refs, base }: { refs: AmbienceRefs; base: { ambient: 
     if (h) { h.intensity = THREE.MathUtils.lerp(base.hemi, 0.07 + 0.16 * L, e); h.color.copy(DAY.sky).lerp(NIGHT.sky, e).lerp(WARM, 0.6 * L * e); h.groundColor.copy(DAY.ground).lerp(NIGHT.ground, e); }
     const d = refs.dir.current;
     if (d) { d.intensity = THREE.MathUtils.lerp(base.dir, 0.08, e); d.color.copy(DAY.dir).lerp(NIGHT.dir, e); }
-    if (refs.glow.current) refs.glow.current.intensity = THREE.MathUtils.lerp(base.glow, 2.4, e);
+    // halo de l'écran : s'éteint quand on rabat l'écran (il fait face au clavier)
+    if (refs.glow.current) refs.glow.current.intensity = THREE.MathUtils.lerp(base.glow, 2.4, e) * Math.max(0, 1 - lid * 1.6);
     document.body.style.background = `#${DAY.bg.clone().lerp(NIGHT.bg, e).getHexString()}`;
   });
   return null;

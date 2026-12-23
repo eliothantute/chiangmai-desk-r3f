@@ -6,6 +6,7 @@ import * as THREE from "three";
 import { DESK_CLICK, GRAB_CHANGED, deskCursor, notebook, scroll, site } from "@/lib/scroll";
 import { useTap } from "@/lib/useTap";
 import { play } from "@/lib/sound";
+import { laptop } from "@/lib/laptop";
 
 // Souris du bureau : un clic dessus la « saisit ». Ensuite, quand le vrai curseur survole l'écran du MacBook, la flèche
 // dessinée sur l'écran se place exactement dessous (deskCursor → ScreenUI) et la souris du bureau bouge en miroir sur
@@ -95,7 +96,7 @@ export function Mouse({
     const active = deskCursor.grabbed && available;
     // le vrai curseur est-il sur la dalle de l'écran ? (rayon caméra → plan de l'écran → coordonnées u, v)
     let over = false;
-    if (active) {
+    if (active && laptop.c < 0.01) { // écran rabattu : rien à viser
       state.raycaster.setFromCamera(state.pointer, state.camera);
       if (state.raycaster.ray.intersectPlane(screenPlane, hit)) {
         hit.sub(SCREEN_C);

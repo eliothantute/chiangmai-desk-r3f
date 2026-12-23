@@ -90,11 +90,12 @@ const PRESETS: Record<Preset, (m: Mat) => void> = {
   macbook: (m) => {
     if (m.name === "M_MB_Screen") return;
     if (m.name === "M_MB_KeyboardCover") return set(m, { metalness: 0, roughness: 0.85, envMapIntensity: 0.5 });
-    // aluminium anodisé « Minuit » (comme sur la photo) : métal sablé, reflets doux et larges des softboxes
+    // aluminium anodisé « Noir sidéral » (MacBook Pro M4) : noir légèrement chaud, métal satiné, reflets nets mais
+    // retenus (l'anodisation absorbe) — plus sombre et moins bleuté que l'ancien « Minuit »
     if (m.name === "M_MB_Alu" || m.name === "M_MB_Hinge")
-      return set(m, { color: "#353a44", metalness: 0.9, roughness: 0.42, envMapIntensity: 1.15 });
-    // trackpad : verre dépoli un ton plus clair que la coque
-    if (m.name === "M_MB_Trackpad") return set(m, { color: "#3d424c", metalness: 0.3, roughness: 0.28, envMapIntensity: 1 });
+      return set(m, { color: "#232325", metalness: 0.88, roughness: 0.34, envMapIntensity: 1.05 });
+    // trackpad : verre dépoli, un ton au-dessus de la coque, plus lisse
+    if (m.name === "M_MB_Trackpad") return set(m, { color: "#2a2a2d", metalness: 0.35, roughness: 0.22, envMapIntensity: 1 });
     // cadre d'écran : verre noir brillant
     if (m.name === "M_MB_Bezel") return set(m, { color: "#07080a", metalness: 0, roughness: 0.12, envMapIntensity: 1.2 });
     // fond du clavier et puits de touches : noir mat

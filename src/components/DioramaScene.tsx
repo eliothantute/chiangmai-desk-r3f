@@ -19,10 +19,12 @@ import { ToiletPaper } from "./ToiletPaper";
 import { RamenBowl } from "./NoodlesBowl";
 import { Ambience, Sunlight } from "./Ambience";
 import { DeskLamp } from "./DeskLamp";
+import { LaptopLid } from "./LaptopLid";
+import { laptop } from "@/lib/laptop";
 import { Squash, Wobble } from "./Reactions";
 import { TABLE_TAP } from "@/lib/airflow";
 import { useTap } from "@/lib/useTap";
-import { deskCursor } from "@/lib/scroll";
+import { deskCursor, scroll, site } from "@/lib/scroll";
 import Steam from "./Steam";
 import { PLACEMENT, POCARI_TARGET, TABLE_POSE } from "@/lib/cameraKeyframes";
 import { normalizer } from "@/lib/tuneModel";
@@ -76,6 +78,11 @@ function AutoClear({ on }: { on: boolean }) {
 function Scene({ quality, mobile }: { quality: 0 | 1 | 2; mobile: boolean }) {
   const bowl = PLACEMENT.bowl;
   // clic sur le plateau = petit coup sur la table (la figurine et la bouteille vacillent)
+  const laptopTap = useTap((e) => {
+    if (deskCursor.grabbed || isScreenHit(e.object) || scroll.progress < 0.3 || site.index >= 0) return;
+    e.stopPropagation();
+    laptop.closed = !laptop.closed;
+  });
   const tableTap = useTap((e) => {
     if (deskCursor.grabbed) return;
     window.dispatchEvent(new CustomEvent(TABLE_TAP, { detail: { x: e.point.x, z: e.point.z } }));
@@ -132,7 +139,15 @@ function Scene({ quality, mobile }: { quality: 0 | 1 | 2; mobile: boolean }) {
           <meshStandardMaterial color={SCENE_CONFIG.tableColor} roughness={0.85} metalness={0} />
         </RoundedBox>
       </group>
-      <OptionalModel name="macbook" onLoad={(sc) => { normalizer("macbook")(sc); attachScreenVideo(sc); }} />
+      {/* MacBook : clic sur le châssis (hors écran) = fermer / ouvrir l'écran */}
+      <group
+        {...laptopTap}
+        onPointerOver={(e) => { if (deskCursor.grabbed || isScreenHit(e.object)) return; e.stopPropagation(); document.body.style.cursor = "pointer"; }}
+        onPointerOut={() => { if (!deskCursor.grabbed) document.body.style.cursor = ""; }}
+      >
+        <OptionalModel name="macbook" onLoad={(sc) => { normalizer("macbook")(sc); attachScreenVideo(sc); laptop.pivot = sc.getObjectByName("MacBook_LidPivot") ?? null; }} />
+      </group>
+      <LaptopLid />
       <ScreenUI />
       <ScreenSite />
       <KeyCard />
@@ -182,7 +197,9 @@ function Scene({ quality, mobile }: { quality: 0 | 1 | 2; mobile: boolean }) {
   );
 }
 
-const MOBILE = LITE; // mobile / tablette (voir src/lib/device.ts)
+const MOBILE = LITE;
+// la dalle et son cadre restent à ScreenUI (liste des projets) : ils ne ferment pas l'ordinateur
+const isScreenHit = (o: THREE.Object3D) => o.name === "MacBook_Screen" || o.name === "MacBook_Bezel"; // mobile / tablette (voir src/lib/device.ts)
 
 // Mode lite : retire les normal maps des modèles IA au fil des chargements (les .glb arrivent de façon asynchrone).
 // NB : on ne réduit PAS les textures ici — une texture déjà envoyée au GPU garde sa taille d'allocation (texStorage) :

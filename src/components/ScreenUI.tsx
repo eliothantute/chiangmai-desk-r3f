@@ -7,6 +7,7 @@ import type { ThreeEvent } from "@react-three/fiber";
 import { DESK_CLICK, deskCursor, scroll } from "@/lib/scroll";
 import { OPEN_SITE, PROJECTS } from "@/lib/projects";
 import { raycastIfVisible, useTap } from "@/lib/useTap";
+import { laptop } from "@/lib/laptop";
 
 // Interface « sur » l'écran du MacBook : un plan collé à la dalle (centre/orientation lus dans macbook.glb :
 // nœud MacBook_Screen, rotation −18° en X ; dalle 0,286 × 0,186 m) qui affiche la liste des projets, cliquable.
@@ -110,7 +111,7 @@ export default function ScreenUI() {
 
   useFrame((_, dt) => {
     if (!mesh.current || !mat.current) return;
-    const target = scroll.progress >= SHOW_FROM ? 1 : 0;
+    const target = scroll.progress >= SHOW_FROM && !laptop.closed && laptop.c < 0.01 ? 1 : 0; // écran rabattu : liste masquée
     const o = THREE.MathUtils.damp(mat.current.opacity, target, 6, dt);
     mat.current.opacity = o;
     mesh.current.visible = o > 0.01; // masqué = non cliquable
