@@ -1,9 +1,10 @@
 "use client";
 
 import { useFrame } from "@react-three/fiber";
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import * as THREE from "three";
-import { CONTACTS, RamenToppings } from "./RamenToppings";
+import OptionalModel from "./OptionalModel";
+import { normalizer } from "@/lib/tuneModel";
 
 // Bol de nouilles procédural, style « low poly réaliste / studio » (aucune texture) — remplace noodles_bowl.glb.
 // Mêmes dimensions que l'ancien bol : Ø ≈ 17 cm au rebord, 8,5 cm de haut, posé à y = 0, centré à l'origine du composant.
@@ -56,10 +57,39 @@ function Chopstick({ from, to, color }: { from: [number, number, number]; to: [n
     <mesh position={pos} quaternion={quat} castShadow receiveShadow>
       {/* effilée : pointe (bas du cylindre, côté bol) plus fine que le manche */}
       <cylinderGeometry args={[0.0034, 0.0017, len, 10]} />
-      {/* laque urushi : couleur profonde + vernis brillant */}
-      <meshPhysicalMaterial color={color} roughness={0.4} metalness={0} clearcoat={1} clearcoatRoughness={0.08} />
+      <meshStandardMaterial color={color} roughness={0.55} metalness={0} />
     </mesh>
   );
+}
+
+// ——— Contenu du ramen Sketchfab (noodles_bowl_sf.glb) posé dans le bol blanc ———
+// Le .glb est d'un seul tenant (bol rouge + contenu). On ne garde que les triangles au-dessus de la paroi
+// (y > CUT_Y) et à l'intérieur du rebord (r < CUT_R) — mesures du modèle optimisé : rebord y ≈ 0,097, r ≈ 0,09.
+const CUT_Y = 0.086, CUT_R = 0.0832; // au-delà : paroi intérieure grise du bol d’origine (anneau visible au-dessus du bouillon)
+// puis on le met à l'échelle du bol blanc (paroi intérieure r ≈ 0,079 au niveau du bouillon) et on l'abaisse :
+// la surface du bouillon du ramen (y ≈ 0,09) arrive à y ≈ 0,069 dans le bol blanc.
+// rotation : bouillon dégagé du côté des baguettes (+x), chashu et œufs de l'autre côté
+const CONTENT_SCALE = 0.91, CONTENT_Y = -0.0135, CONTENT_ROT = 2.4 + Math.PI;
+
+function keepContent(root: THREE.Object3D) {
+  root.updateMatrixWorld(true);
+  const toRoot = new THREE.Matrix4(), inv = new THREE.Matrix4().copy(root.matrixWorld).invert(), v = new THREE.Vector3();
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const g = mesh.geometry, pos = g.attributes.position;
+    toRoot.multiplyMatrices(inv, mesh.matrixWorld);
+    const ok = new Uint8Array(pos.count);
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(toRoot);
+      ok[i] = v.y > CUT_Y && Math.hypot(v.x, v.z) < CUT_R ? 1 : 0;
+    }
+    const src = g.index ? Array.from(g.index.array) : Array.from({ length: pos.count }, (_, i) => i);
+    const kept: number[] = [];
+    for (let t = 0; t < src.length; t += 3)
+      if (ok[src[t]] && ok[src[t + 1]] && ok[src[t + 2]]) kept.push(src[t], src[t + 1], src[t + 2]);
+    g.setIndex(kept);
+  });
 }
 
 // ——— Bouillon tantanmen : crème de sésame orange + huile pimentée (rāyu) ———
@@ -68,15 +98,10 @@ function Chopstick({ from, to, color }: { from: [number, number, number]; to: [n
 // d'huile rouge (Voronoï) avec liseré clair, huile accumulée contre la paroi, paillettes de piment ; vernis (clearcoat)
 // très lisse pour l'aspect luisant, rugosité plus faible sur l'huile. L'huile dérive très lentement (uTime).
 const BROTH_R = 0.0795, RAMEN_BROTH_Y = 0.067;
-const brothUniforms = {
-  uTime: { value: 0 },
-  // ingrédients posés sur le bouillon (x, -z, rayon) dans le repère du disque (tourné de −90° en X)
-  uContacts: { value: CONTACTS.map(([x, z, r]) => new THREE.Vector3(x, -z, r)) },
-};
+const brothUniforms = { uTime: { value: 0 } };
 
 const BROTH_GLSL = /* glsl */ `
 uniform float uTime;
-uniform vec3 uContacts[${CONTACTS.length}];
 varying vec2 vBroth;
 float bh21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float bnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
@@ -118,26 +143,20 @@ function brothMaterial() {
         float m1 = bfbm(q * 55.);
         vec3 broth = mix(lin0, lin1, smoothstep(0.2, 0.85, m1));
         broth = mix(broth, cream, smoothstep(0.62, 0.85, bfbm(q * 95. + 9.)) * 0.55); // volutes crémeuses
-        // rāyu : nappes d'huile pimentée lisses + quelques gouttes, anneau contre la paroi
-        float pools = smoothstep(0.5, 0.66, bfbm(q * 26. + 3.));
-        vec2 d1 = bdrops(q * 90., 0.3);
-        vec2 d2 = bdrops(q * 210. + 3.7, 0.1);
-        float edge = smoothstep(0.84, 0.99, rr) * (0.7 + 0.3 * bnoise(q * 220.));
-        // ingrédients : l'huile s'accumule en liseré autour de chacun, ombre de contact dessous
-        float ao = 1., ring = 0.;
-        for (int k = 0; k < ${CONTACTS.length}; k++) {
-          float dk = length(vBroth - uContacts[k].xy) - uContacts[k].z;
-          ao = min(ao, smoothstep(-0.004, 0.009, dk));
-          ring = max(ring, 1. - smoothstep(0.0, 0.006, abs(dk - 0.002)));
-        }
-        float oil = clamp(max(max(pools, edge), max(max(d1.x, d2.x * 0.7), ring * 0.85)), 0., 1.);
+        // rāyu : larges nappes d'huile pimentée rouge + gouttes, anneau épais contre la paroi
+        float pools = smoothstep(0.46, 0.62, bfbm(q * 34. + 3.));
+        vec2 d1 = bdrops(q * 110., 0.38);
+        vec2 d2 = bdrops(q * 260. + 3.7, 0.3);
+        float edge = smoothstep(0.8, 0.98, rr) * (0.65 + 0.35 * bnoise(q * 260.));
+        float oil = clamp(max(max(pools, edge), max(d1.x, d2.x * 0.85)), 0., 1.);
         float rim = max(d1.y, d2.y);
-        vec3 oilCol = mix(vec3(0.46, 0.05, 0.01), vec3(0.70, 0.12, 0.015), bnoise(q * 140.));
-        oilCol += rim * vec3(0.3, 0.1, 0.02); // liseré lumineux des gouttes
-        // flocons de piment (sombres) dans l'huile, sésame moulu (clair) dans le bouillon — rares
-        oilCol = mix(oilCol, vec3(0.16, 0.012, 0.006), step(0.988, bh21(floor(q * 1300.))) * oil);
-        broth = mix(broth, vec3(0.80, 0.62, 0.38), step(0.994, bh21(floor(q * 1000.) + 4.)) * 0.6);
-        diffuseColor.rgb = mix(broth, oilCol, oil * 0.85) * mix(0.42, 1., ao);
+        vec3 oilCol = mix(vec3(0.42, 0.04, 0.008), vec3(0.72, 0.10, 0.012), bnoise(q * 180.));
+        oilCol += rim * vec3(0.35, 0.12, 0.02); // liseré lumineux des gouttes
+        // flocons de piment (sombres) dans l'huile, sésame moulu (clair) dans le bouillon
+        oilCol = mix(oilCol, vec3(0.16, 0.012, 0.006), step(0.978, bh21(floor(q * 1500.))) * oil);
+        broth = mix(broth, vec3(0.80, 0.62, 0.38), step(0.988, bh21(floor(q * 1100.) + 4.)) * 0.7);
+        broth = mix(broth, vec3(0.30, 0.18, 0.08), step(0.99, bh21(floor(q * 1300.) + 8.)) * 0.7); // sésame grillé
+        diffuseColor.rgb = mix(broth, oilCol, oil * 0.88);
         float gOil = oil;`
       )
       .replace(
@@ -160,6 +179,24 @@ function Broth() {
   );
 }
 
+function RamenContent() {
+  const onLoad = useCallback((sc: THREE.Group) => {
+    keepContent(sc);
+    normalizer("food")(sc);
+    sc.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+      if (!m?.isMeshStandardMaterial) return;
+      m.roughness = 0.45; // garnitures légèrement humides
+      m.envMapIntensity = 0.6;
+    });
+  }, []);
+  return (
+    <group position={[0, CONTENT_Y, 0]} rotation={[0, CONTENT_ROT, 0]} scale={CONTENT_SCALE}>
+      <OptionalModel name="noodles_bowl_sf" onLoad={onLoad} />
+    </group>
+  );
+}
+
 // baguettes posées sur le rebord (côté +x), pointes plantées dans les nouilles
 export function Chopsticks() {
   return (
@@ -171,7 +208,7 @@ export function Chopsticks() {
   );
 }
 
-// bol blanc procédural + garniture tantanmen procédurale (RamenToppings) + baguettes
+// bol blanc procédural + contenu du ramen Sketchfab + baguettes
 // Céramique « premium » : glaçure crème brillante (vernis) mouchetée de grès, glaçure qui s'affine et fonce un peu au
 // rebord, pied annulaire en argile brute mate. Textures canvas plaquées sur les UV du tour (u = tour, v = profil :
 // v = 0 au pied, v = 1 au centre du fond intérieur).
@@ -236,13 +273,12 @@ export function RamenBowl() {
           side={THREE.DoubleSide}
         />
       </mesh>
-      {/* rebord : glaçure qui « casse » sur l'arête (oxyde de fer brun), plus fin que l'ancien liseré noir */}
       <mesh position={[0, RIM_Y, 0]} rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[0.0851, 0.00085, 8, 96]} />
-        <meshPhysicalMaterial color="#6b4a33" roughness={0.35} clearcoat={0.8} clearcoatRoughness={0.1} metalness={0} />
+        <torusGeometry args={[0.0851, 0.0011, 6, 48]} />
+        <meshStandardMaterial color="#2b2d31" roughness={0.5} metalness={0} />
       </mesh>
       <Broth />
-      <RamenToppings />
+      <RamenContent />
       <Chopsticks />
     </group>
   );
