@@ -6,6 +6,7 @@ import * as THREE from "three";
 import { TABLE_TAP } from "@/lib/airflow";
 import { deskCursor } from "@/lib/scroll";
 import { useTap } from "@/lib/useTap";
+import { play } from "@/lib/sound";
 
 // Clic → l'objet s'écrase puis rebondit en tremblant (ressort amorti). Pivot = origine du groupe (posé à y = 0).
 export function Squash({ children, strength = 1 }: { children: React.ReactNode; strength?: number }) {
@@ -16,6 +17,7 @@ export function Squash({ children, strength = 1 }: { children: React.ReactNode; 
     if (deskCursor.grabbed) return;
     e.stopPropagation();
     t0.current = clock.current;
+    play("crinkle");
   });
   useFrame((st) => {
     clock.current = st.clock.elapsedTime;

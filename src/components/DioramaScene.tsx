@@ -28,6 +28,7 @@ import { PLACEMENT, POCARI_TARGET, TABLE_POSE } from "@/lib/cameraKeyframes";
 import { normalizer } from "@/lib/tuneModel";
 import { attachScreenVideo } from "@/lib/screenVideo";
 import { LITE } from "@/lib/device";
+import { play } from "@/lib/sound";
 
 // Rendu « studio » clair (jour). Toutes les valeurs d'ambiance sont ici pour pouvoir basculer vers un futur mode « Nuit Chiang Mai ».
 // La scène est en mètres réels (table 1,24 m) : les distances (fog, lumière, ombres) sont à l'échelle de la scène.
@@ -78,6 +79,7 @@ function Scene({ quality, mobile }: { quality: 0 | 1 | 2; mobile: boolean }) {
   const tableTap = useTap((e) => {
     if (deskCursor.grabbed) return;
     window.dispatchEvent(new CustomEvent(TABLE_TAP, { detail: { x: e.point.x, z: e.point.z } }));
+    play("knock");
   });
   const refs = {
     ambient: useRef<THREE.AmbientLight>(null),

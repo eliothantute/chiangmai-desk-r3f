@@ -1,0 +1,166 @@
+// Son du diorama, 100 % synthétisé (Web Audio) : aucun fichier, aucun droit. Coupé par défaut ; le bouton « Son » de
+// Diorama.tsx l'active (un geste utilisateur est requis par les navigateurs pour démarrer l'audio).
+// Ambiance : pluie tropicale lointaine, oiseaux le jour / grillons la nuit, scooter qui passe au loin de temps en temps,
+// ronronnement du ventilateur (suit sa vitesse). Effets : clic souris, interrupteur, froissement, coup sur la table,
+// papier, page, souffle de plongée dans l'écran.
+import { airflow } from "./airflow";
+import { ambience } from "./ambience";
+
+let ctx: AudioContext | null = null;
+let master: GainNode | null = null;
+let enabled = false;
+let noise: AudioBuffer | null = null;
+let fanGain: GainNode | null = null, fanTone: GainNode | null = null, fanFilter: BiquadFilterNode | null = null;
+let rainGain: GainNode | null = null;
+let timers: number[] = [];
+let raf = 0;
+
+export const SOUND_CHANGED = "sound-changed";
+export const isSoundOn = () => enabled;
+
+function noiseBuffer(c: AudioContext) {
+  const b = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
+  const d = b.getChannelData(0);
+  let last = 0;
+  for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; last = (last + 0.02 * w) / 1.02; d[i] = w * 0.6 + last * 3; } // blanc + un peu de brun
+  return b;
+}
+function src(loop = false) {
+  const s = ctx!.createBufferSource();
+  s.buffer = noise!; s.loop = loop;
+  return s;
+}
+function env(g: GainNode, t: number, a: number, peak: number, d: number) {
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(peak, t + a);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + a + d);
+}
+function burst(freq: number, q: number, peak: number, a: number, d: number, type: BiquadFilterType = "bandpass", when = 0) {
+  if (!ctx || !master) return;
+  const t = ctx.currentTime + when, s = src(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+  f.type = type; f.frequency.value = freq; f.Q.value = q;
+  s.connect(f).connect(g).connect(master);
+  env(g, t, a, peak, d);
+  s.start(t, Math.random() * 1.5); s.stop(t + a + d + 0.05);
+}
+function tone(freq: number, peak: number, a: number, d: number, type: OscillatorType = "sine", when = 0, to?: number) {
+  if (!ctx || !master) return;
+  const t = ctx.currentTime + when, o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t);
+  if (to) o.frequency.exponentialRampToValueAtTime(to, t + a + d);
+  o.connect(g).connect(master);
+  env(g, t, a, peak, d);
+  o.start(t); o.stop(t + a + d + 0.05);
+}
+
+// ——— effets ———
+export const sfx = {
+  click: () => { burst(4200, 1.2, 0.18, 0.001, 0.025, "highpass"); tone(1800, 0.03, 0.001, 0.02, "square"); },
+  toggle: () => { burst(3000, 2, 0.16, 0.001, 0.03); burst(2200, 2, 0.12, 0.001, 0.04, "bandpass", 0.07); },
+  crinkle: () => { for (let i = 0; i < 14; i++) burst(2500 + Math.random() * 5000, 3 + Math.random() * 4, 0.05 + Math.random() * 0.08, 0.002, 0.02 + Math.random() * 0.05, "bandpass", Math.random() * 0.45); },
+  knock: () => { tone(110, 0.35, 0.002, 0.16, "sine", 0, 70); burst(400, 1, 0.2, 0.001, 0.07, "lowpass"); },
+  paper: () => { burst(3200, 0.8, 0.09, 0.04, 0.32); burst(1600, 1.2, 0.05, 0.02, 0.2, "bandpass", 0.08); },
+  page: () => { burst(2200, 0.7, 0.1, 0.08, 0.35); },
+  whoosh: (reverse = false) => {
+    if (!ctx || !master) return;
+    const t = ctx.currentTime, s = src(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    f.type = "bandpass"; f.Q.value = 0.9;
+    f.frequency.setValueAtTime(reverse ? 2600 : 250, t);
+    f.frequency.exponentialRampToValueAtTime(reverse ? 250 : 2600, t + 1.5);
+    s.connect(f).connect(g).connect(master);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.16, t + 0.9); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.8);
+    s.start(t); s.stop(t + 1.9);
+  },
+};
+
+// ——— ambiance ———
+function bird() {
+  if (!ctx || ambience.night > 0.5) return;
+  const base = 2200 + Math.random() * 1800, n = 2 + Math.floor(Math.random() * 4);
+  for (let i = 0; i < n; i++) tone(base * (0.9 + Math.random() * 0.3), 0.025, 0.01, 0.08, "sine", i * 0.13, base * 1.35);
+}
+function crickets() {
+  if (!ctx || ambience.night < 0.5) return;
+  for (let i = 0; i < 3; i++) tone(4300 + Math.random() * 200, 0.012, 0.004, 0.035, "sine", i * 0.06);
+}
+function scooter() {
+  if (!ctx || !master) return;
+  const t = ctx.currentTime, o = ctx.createOscillator(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+  o.type = "sawtooth";
+  o.frequency.setValueAtTime(85, t); o.frequency.linearRampToValueAtTime(105, t + 2); o.frequency.linearRampToValueAtTime(78, t + 4.5); // effet Doppler
+  f.type = "lowpass"; f.frequency.value = 380;
+  o.connect(f).connect(g).connect(master);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.03, t + 2); g.gain.exponentialRampToValueAtTime(0.0001, t + 4.8);
+  o.start(t); o.stop(t + 5);
+}
+function every(fn: () => void, min: number, max: number) {
+  const go = () => { fn(); timers.push(window.setTimeout(go, (min + Math.random() * (max - min)) * 1000)); };
+  timers.push(window.setTimeout(go, (min + Math.random() * (max - min)) * 1000));
+}
+
+function startAmbience() {
+  if (!ctx || !master) return;
+  // pluie tropicale lointaine : bruit filtré, légère houle
+  const rain = src(true), rf = ctx.createBiquadFilter(), rh = ctx.createBiquadFilter();
+  rainGain = ctx.createGain();
+  rf.type = "lowpass"; rf.frequency.value = 2400; rh.type = "highpass"; rh.frequency.value = 500;
+  rain.connect(rh).connect(rf).connect(rainGain).connect(master);
+  rainGain.gain.value = 0.035;
+  rain.start();
+  // ventilateur : souffle (bruit passe-bande) + ronron moteur
+  const fan = src(true);
+  fanFilter = ctx.createBiquadFilter(); fanFilter.type = "bandpass"; fanFilter.frequency.value = 500; fanFilter.Q.value = 0.6;
+  fanGain = ctx.createGain(); fanGain.gain.value = 0;
+  fan.connect(fanFilter).connect(fanGain).connect(master);
+  fan.start();
+  const motor = ctx.createOscillator(); motor.type = "triangle"; motor.frequency.value = 118;
+  fanTone = ctx.createGain(); fanTone.gain.value = 0;
+  motor.connect(fanTone).connect(master);
+  motor.start();
+  every(bird, 3, 8);
+  every(crickets, 0.6, 1.6);
+  every(scooter, 18, 40);
+  const loop = () => {
+    if (!ctx || !fanGain || !fanTone || !fanFilter || !rainGain) return;
+    const p = airflow.power, t = ctx.currentTime;
+    fanGain.gain.setTargetAtTime(0.012 + p * 0.07, t, 0.15);
+    fanTone.gain.setTargetAtTime(p > 0.01 ? 0.004 + p * 0.01 : 0, t, 0.15);
+    fanFilter.frequency.setTargetAtTime(400 + p * 900, t, 0.2);
+    rainGain.gain.setTargetAtTime(0.03 + ambience.night * 0.025, t, 0.5); // la pluie s'entend mieux la nuit
+    raf = requestAnimationFrame(loop);
+  };
+  loop();
+}
+
+export async function setSound(on: boolean) {
+  if (on === enabled) return;
+  enabled = on;
+  if (on) {
+    if (!ctx) {
+      ctx = new AudioContext();
+      noise = noiseBuffer(ctx);
+      master = ctx.createGain();
+      master.gain.value = 0;
+      master.connect(ctx.destination);
+      startAmbience();
+    }
+    await ctx.resume();
+    master!.gain.setTargetAtTime(0.9, ctx.currentTime, 0.4); // fondu d'entrée
+  } else if (ctx && master) {
+    master.gain.setTargetAtTime(0, ctx.currentTime, 0.15);
+    const c = ctx;
+    window.setTimeout(() => { if (!enabled) c.suspend(); }, 600);
+  }
+  try { localStorage.setItem("diorama-sound", on ? "1" : "0"); } catch {}
+  window.dispatchEvent(new Event(SOUND_CHANGED));
+}
+
+// joue un effet seulement si le son est actif
+export function play(name: Exclude<keyof typeof sfx, "whoosh">) { if (enabled) sfx[name](); }
+export function playWhoosh(reverse = false) { if (enabled) sfx.whoosh(reverse); }
+
+export function stopSoundEngine() {
+  timers.forEach(clearTimeout); timers = [];
+  cancelAnimationFrame(raf);
+  ctx?.close(); ctx = null; master = null; enabled = false;
+}

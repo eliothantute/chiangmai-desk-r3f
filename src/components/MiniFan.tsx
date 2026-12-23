@@ -8,6 +8,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { deskCursor } from "@/lib/scroll";
 import { airflow } from "@/lib/airflow";
 import { useTap } from "@/lib/useTap";
+import { play } from "@/lib/sound";
 
 const SPEEDS = [
   { label: "OFF", speed: 0, color: "#94a3b8" },
@@ -121,6 +122,7 @@ export function MiniFan({
     if (deskCursor.grabbed) return; // souris du bureau saisie : elle gère les clics
     e.stopPropagation();
     setSpeedIndex((prev) => (prev + 1) % SPEEDS.length);
+    play("toggle");
   });
 
   return (

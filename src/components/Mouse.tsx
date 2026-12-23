@@ -5,6 +5,7 @@ import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { DESK_CLICK, GRAB_CHANGED, deskCursor, notebook, scroll, site } from "@/lib/scroll";
 import { useTap } from "@/lib/useTap";
+import { play } from "@/lib/sound";
 
 // Souris du bureau : un clic dessus la « saisit ». Ensuite, quand le vrai curseur survole l'écran du MacBook, la flèche
 // dessinée sur l'écran se place exactement dessous (deskCursor → ScreenUI) et la souris du bureau bouge en miroir sur
@@ -49,6 +50,7 @@ export function Mouse({
     if (!on) { deskCursor.active = false; onScreen.current = false; }
     document.body.style.cursor = on ? "" : hovered.current ? "pointer" : "";
     window.dispatchEvent(new Event(GRAB_CHANGED));
+    play("click");
   };
   // clic sur la souris : la saisir (la relâche se fait au pointerdown, voir plus bas)
   const tap = useTap((e) => {
@@ -64,6 +66,7 @@ export function Mouse({
       if (!deskCursor.grabbed) return;
       if (deskCursor.active) {
         press.current = 1;
+        play("click");
         requestAnimationFrame(() => { if (deskCursor.active) window.dispatchEvent(new Event(DESK_CLICK)); });
       } else {
         suppressTap.current = true;

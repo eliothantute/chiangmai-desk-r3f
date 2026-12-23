@@ -8,6 +8,7 @@ import { deskCursor } from "@/lib/scroll";
 import { useTap } from "@/lib/useTap";
 import { TABLE_POSE } from "@/lib/cameraKeyframes";
 import { windAt } from "@/lib/airflow";
+import { play } from "@/lib/sound";
 
 // Rouleau de PQ debout. Chaque clic déroule une feuille : le papier (épais, opaque) quitte le rouleau à la verticale,
 // bascule à plat sur la table puis s'entasse en plis désordonnés (allers-retours repliés, froissures, bords soulevés),
@@ -251,6 +252,7 @@ export function ToiletPaper({
     if (deskCursor.grabbed) return;
     e.stopPropagation();
     setCount((c) => (c >= SHEETS ? 0 : c + 1));
+    play("paper");
   });
 
   const label = count === 0 ? "Multitâche : mouchoirs, essuie-tout, support émotionnel" : count < SHEETS ? `Feuille ${count}/${SHEETS}` : "Fin du rouleau — clique pour en remettre un";

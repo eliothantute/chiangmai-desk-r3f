@@ -4,7 +4,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { useMemo } from "react";
 import * as THREE from "three";
 import { NOTEBOOK_FOCUS, NOTEBOOK_POSE, sampleCamera } from "@/lib/cameraKeyframes";
-import { SITE_FULL, focus, notebook, scroll, site } from "@/lib/scroll";
+import { SITE_FULL, deskCursor, focus, notebook, scroll, site } from "@/lib/scroll";
 
 // Caméra pilotée par le scroll : interpole entre les keyframes des 4 chapitres, avec amortissement
 // (le scroll Lenis est déjà lissé ; l'amortissement ici lisse les à-coups de ScrollTrigger).
@@ -16,6 +16,10 @@ const SITE_TARGET = new THREE.Vector3(0, 0.122, -0.24);
 // puis la page prend le relais en plein écran (événement SITE_FULL)
 const SITE_N = new THREE.Vector3(0, 0.309, 0.951);
 const SITE_POS = new THREE.Vector3();
+// « tourner la tête » : la souris fait pivoter le regard (lacet ± 24°, tangage ± 11°) et décale un peu la tête
+const HEAD_YAW = 0.42, HEAD_PITCH = 0.2, HEAD_SHIFT = 0.06;
+const COARSE = typeof window !== "undefined" && matchMedia("(pointer: coarse)").matches; // tactile : pas de « tête »
+const hDir = new THREE.Vector3(), hRight = new THREE.Vector3(), hLook = new THREE.Vector3();
 const SITE_FOV = 34, SITE_FOV_PORTRAIT = 52;
 function coverDistance(fovDeg: number, aspect: number) {
   const tv = Math.tan(THREE.MathUtils.degToRad(fovDeg) / 2), th = tv * aspect;
@@ -25,7 +29,7 @@ function coverDistance(fovDeg: number, aspect: number) {
 export default function CameraRig() {
   const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
   const s = useMemo(
-    () => ({ p: 0, pos: new THREE.Vector3(), target: new THREE.Vector3(), look: new THREE.Vector3() }),
+    () => ({ p: 0, pos: new THREE.Vector3(), target: new THREE.Vector3(), look: new THREE.Vector3(), hx: 0, hy: 0 }),
     []
   );
 
@@ -37,10 +41,11 @@ export default function CameraRig() {
     const portrait = aspect < 0.8; // téléphone / tablette en portrait : keyframes dédiées (cameraKeyframes.ts)
     const fov = portrait ? sampleCamera(s.p, s.pos, s.target, true) : widenForAspect(sampleCamera(s.p, s.pos, s.target), aspect);
 
-    // léger parallaxe selon la souris (désactivé en plan serré pour ne pas faire bouger l'écran)
-    const k = THREE.MathUtils.smoothstep(s.p, 0.2, 0.4) * 0.03;
-    s.pos.x += state.pointer.x * k;
-    s.pos.y += state.pointer.y * k * 0.6;
+    // tête qui suit la souris (lissée, comme un vrai mouvement de tête) ; coupée en plan serré sur l'écran, carnet ou
+    // site ouverts, souris du bureau en main (le curseur sert alors à viser l'écran) et sur écran tactile
+    const headOn = COARSE || deskCursor.grabbed ? 0 : THREE.MathUtils.smoothstep(s.p, 0.2, 0.4) * (1 - notebook.e) * (1 - site.e);
+    s.hx = THREE.MathUtils.damp(s.hx, THREE.MathUtils.clamp(state.pointer.x, -1, 1) * headOn, 3, dt);
+    s.hy = THREE.MathUtils.damp(s.hy, THREE.MathUtils.clamp(state.pointer.y, -1, 1) * headOn, 3, dt);
 
     // carnet ouvert : vol vers une vue penchée sur la double page (NOTEBOOK_FOCUS = spirale)
     notebook.e = THREE.MathUtils.damp(notebook.e, notebook.open ? 1 : 0, 3.2, dt);
@@ -67,10 +72,15 @@ export default function CameraRig() {
     // dev uniquement : caméra libre pour les captures de contrôle (window.__cam = { pos, target, fov })
     const dbg = process.env.NODE_ENV !== "production" ? (globalThis as { __cam?: { pos: number[]; target: number[]; fov: number } }).__cam : undefined;
     if (dbg) { camera.position.fromArray(dbg.pos); camera.lookAt(new THREE.Vector3().fromArray(dbg.target)); focus.fromArray(dbg.target); camera.fov = dbg.fov; camera.updateProjectionMatrix(); return; }
-    camera.position.copy(s.pos);
     s.look.lerp(s.target, 1 - Math.exp(-dt * 12));
-    camera.lookAt(s.look);
-    focus.copy(s.look);
+    // regard tourné : direction de visée pivotée (lacet autour de Y, tangage autour de l'axe droit) + léger décalage
+    hDir.subVectors(s.look, s.pos);
+    hRight.crossVectors(hDir, Y).normalize();
+    camera.position.copy(s.pos).addScaledVector(hRight, s.hx * HEAD_SHIFT).addScaledVector(Y, s.hy * HEAD_SHIFT * 0.5);
+    hDir.applyAxisAngle(Y, -s.hx * HEAD_YAW).applyAxisAngle(hRight, s.hy * HEAD_PITCH);
+    hLook.copy(camera.position).add(hDir);
+    camera.lookAt(hLook);
+    focus.copy(hLook);
     let f = THREE.MathUtils.lerp(fov, portrait ? 52 : 36, THREE.MathUtils.smootherstep(notebook.e, 0, 1));
     f = THREE.MathUtils.lerp(f, portrait ? SITE_FOV_PORTRAIT : SITE_FOV, THREE.MathUtils.smootherstep(site.e, 0, 1));
     // arrivée dans l'écran → plein écran

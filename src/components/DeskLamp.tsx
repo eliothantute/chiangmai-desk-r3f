@@ -6,6 +6,7 @@ import * as THREE from "three";
 import { ambience } from "@/lib/ambience";
 import { deskCursor } from "@/lib/scroll";
 import { useTap } from "@/lib/useTap";
+import { play } from "@/lib/sound";
 
 // Lampe de bureau articulée (modèle original) : pied lesté, deux bras à double tige avec ressorts, abat-jour conique.
 // Clic = allumer / éteindre. Allumée : lumière jaune douce et tamisée (spot à pénombre large + petite lueur autour
@@ -87,6 +88,7 @@ export function DeskLamp({ shadows = true }: { shadows?: boolean }) {
     if (deskCursor.grabbed) return;
     e.stopPropagation();
     ambience.lampOn = !ambience.lampOn;
+    play("toggle");
   });
 
   return (

@@ -9,6 +9,7 @@ import { GRAB_CHANGED, SITE_FULL, deskCursor, notebook, scroll, site } from "@/l
 import { CLOSE_NOTEBOOK, OPEN_NOTEBOOK } from "@/lib/notebook";
 import { CLOSE_SITE, OPEN_SITE, PROJECTS } from "@/lib/projects";
 import { NIGHT_CHANGED, TOGGLE_NIGHT, ambience } from "@/lib/ambience";
+import { SOUND_CHANGED, isSoundOn, play, playWhoosh, setSound, stopSoundEngine } from "@/lib/sound";
 
 const DioramaScene = dynamic(() => import("./DioramaScene"), { ssr: false });
 
@@ -19,6 +20,7 @@ export default function Diorama() {
   const [siteIdx, setSiteIdx] = useState(-1);
   const [grabbed, setGrabbed] = useState(false);
   const [night, setNight] = useState(false);
+  const [soundOn, setSoundOn] = useState(false);
   const [full, setFull] = useState(false); // page du projet en plein écran (fin de la plongée dans l'écran)
 
   useEffect(() => {
@@ -30,11 +32,11 @@ export default function Diorama() {
     gsap.ticker.lagSmoothing(0);
 
     // carnet : ouvert = scroll figé, caméra sur la page (CameraRig) ; Échap / clic sur la page / bouton pour refermer
-    const open = () => { notebook.open = true; setNbOpen(true); lenis.stop(); };
-    const close = () => { notebook.open = false; setNbOpen(false); lenis.start(); document.body.style.cursor = ""; };
+    const open = () => { notebook.open = true; setNbOpen(true); lenis.stop(); play("page"); };
+    const close = () => { if (notebook.open) play("page"); notebook.open = false; setNbOpen(false); lenis.start(); document.body.style.cursor = ""; };
     // site en direct sur l'écran : même principe (scroll figé, caméra face à l'écran)
-    const openSite = (e: Event) => { setSiteIdx((e as CustomEvent<number>).detail); lenis.stop(); };
-    const closeSite = () => { setSiteIdx(-1); setFull(false); site.full = false; lenis.start(); };
+    const openSite = (e: Event) => { setSiteIdx((e as CustomEvent<number>).detail); lenis.stop(); playWhoosh(); };
+    const closeSite = () => { if (site.index >= 0 || site.full) playWhoosh(true); setSiteIdx(-1); setFull(false); site.full = false; lenis.start(); };
     const siteFull = () => setFull(true);
     const key = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
@@ -50,6 +52,13 @@ export default function Diorama() {
     window.addEventListener(OPEN_SITE, openSite);
     window.addEventListener(CLOSE_SITE, closeSite);
     window.addEventListener(SITE_FULL, siteFull);
+    // son : préférence mémorisée → réactivé au premier geste (les navigateurs exigent une interaction)
+    const soundChanged = () => setSoundOn(isSoundOn());
+    window.addEventListener(SOUND_CHANGED, soundChanged);
+    let wantSound = false;
+    try { wantSound = localStorage.getItem("diorama-sound") === "1"; } catch {}
+    const firstGesture = () => { if (wantSound) setSound(true); };
+    window.addEventListener("pointerdown", firstGesture, { once: true });
     window.addEventListener("keydown", key);
 
     const st = ScrollTrigger.create({
@@ -68,6 +77,9 @@ export default function Diorama() {
       window.removeEventListener(OPEN_SITE, openSite);
       window.removeEventListener(CLOSE_SITE, closeSite);
       window.removeEventListener(SITE_FULL, siteFull);
+      window.removeEventListener(SOUND_CHANGED, soundChanged);
+      window.removeEventListener("pointerdown", firstGesture);
+      stopSoundEngine();
       window.removeEventListener("keydown", key);
       notebook.open = false;
       st.kill();
@@ -102,6 +114,16 @@ export default function Diorama() {
         className={`fixed left-6 top-6 z-20 ${siteIdx >= 0 ? "pointer-events-none opacity-0" : ""} rounded-full border border-zinc-900/30 bg-[#eae6df]/70 px-4 py-2 font-mono text-xs uppercase tracking-wider text-zinc-900 backdrop-blur transition hover:bg-zinc-900 hover:text-white`}
       >
         {night ? "☀ Jour" : "☾ Nuit"}
+      </button>
+
+      {/* son (coupé par défaut) */}
+      <button
+        onClick={() => setSound(!soundOn)}
+        aria-pressed={soundOn}
+        aria-label={soundOn ? "Couper le son" : "Activer le son"}
+        className={`fixed left-[7.5rem] top-6 z-20 rounded-full border border-zinc-900/30 bg-[#eae6df]/70 px-4 py-2 font-mono text-xs uppercase tracking-wider text-zinc-900 backdrop-blur transition hover:bg-zinc-900 hover:text-white ${siteIdx >= 0 ? "pointer-events-none opacity-0" : ""}`}
+      >
+        {soundOn ? "♪ Son on" : "♪ Son off"}
       </button>
 
       <button
