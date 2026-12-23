@@ -115,6 +115,7 @@ export function Sunlight() {
 // ——— Transition jour → nuit ———
 // La nuit : pièce bleutée, lune faible, l'écran du MacBook devient la source principale (halo renforcé).
 const DAY = { bg: new THREE.Color("#eae6df"), sky: new THREE.Color("#f0f9ff"), ground: new THREE.Color("#e7e5e4"), dir: new THREE.Color("#fff5e6") };
+const WARM = new THREE.Color("#8a6a45");
 const NIGHT = { bg: new THREE.Color("#0b0d14"), sky: new THREE.Color("#3b4a78"), ground: new THREE.Color("#15151c"), dir: new THREE.Color("#9fb3ff") };
 
 export type AmbienceRefs = {
@@ -127,7 +128,8 @@ export type AmbienceRefs = {
 export function Ambience({ refs, base }: { refs: AmbienceRefs; base: { ambient: number; hemi: number; dir: number; env: number; glow: number } }) {
   const scene = useThree((s) => s.scene);
   useEffect(() => {
-    const toggle = () => { ambience.target = ambience.target > 0.5 ? 0 : 1; window.dispatchEvent(new Event(NIGHT_CHANGED)); };
+    // la nuit tombe : la lampe s'allume ; le jour revient : elle s'éteint (un clic sur la lampe reste possible)
+    const toggle = () => { ambience.target = ambience.target > 0.5 ? 0 : 1; ambience.lampOn = ambience.target > 0.5; window.dispatchEvent(new Event(NIGHT_CHANGED)); };
     window.addEventListener(TOGGLE_NIGHT, toggle);
     return () => window.removeEventListener(TOGGLE_NIGHT, toggle);
   }, []);
@@ -135,16 +137,18 @@ export function Ambience({ refs, base }: { refs: AmbienceRefs; base: { ambient: 
   useFrame((_, dt) => {
     ambience.night = THREE.MathUtils.damp(ambience.night, ambience.target, 1.6, dt);
     if (Math.abs(ambience.night - ambience.target) < 1e-3) ambience.night = ambience.target;
-    const n = ambience.night;
-    if (n === last.current) return;
-    last.current = n;
+    const n = ambience.night, L = ambience.lamp;
+    const key = n * 1000 + L;
+    if (key === last.current) return;
+    last.current = key;
     const e = n * n * (3 - 2 * n);
     if (scene.background instanceof THREE.Color) scene.background.copy(DAY.bg).lerp(NIGHT.bg, e);
     if (scene.fog) (scene.fog as THREE.Fog).color.copy(DAY.bg).lerp(NIGHT.bg, e);
     scene.environmentIntensity = THREE.MathUtils.lerp(base.env, 0.04, e);
     if (refs.ambient.current) refs.ambient.current.intensity = THREE.MathUtils.lerp(base.ambient, 0.0, e);
     const h = refs.hemi.current;
-    if (h) { h.intensity = THREE.MathUtils.lerp(base.hemi, 0.07, e); h.color.copy(DAY.sky).lerp(NIGHT.sky, e); h.groundColor.copy(DAY.ground).lerp(NIGHT.ground, e); }
+    // lampe allumée la nuit : un peu de lumière chaude renvoyée par la pièce (on distingue toute la scène)
+    if (h) { h.intensity = THREE.MathUtils.lerp(base.hemi, 0.07 + 0.16 * L, e); h.color.copy(DAY.sky).lerp(NIGHT.sky, e).lerp(WARM, 0.6 * L * e); h.groundColor.copy(DAY.ground).lerp(NIGHT.ground, e); }
     const d = refs.dir.current;
     if (d) { d.intensity = THREE.MathUtils.lerp(base.dir, 0.08, e); d.color.copy(DAY.dir).lerp(NIGHT.dir, e); }
     if (refs.glow.current) refs.glow.current.intensity = THREE.MathUtils.lerp(base.glow, 2.4, e);

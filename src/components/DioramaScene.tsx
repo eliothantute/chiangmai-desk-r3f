@@ -18,6 +18,7 @@ import { PocariBottle } from "./PocariBottle";
 import { ToiletPaper } from "./ToiletPaper";
 import { RamenBowl } from "./NoodlesBowl";
 import { Ambience, Sunlight } from "./Ambience";
+import { DeskLamp } from "./DeskLamp";
 import Steam from "./Steam";
 import { PLACEMENT, POCARI_TARGET, TABLE_POSE } from "@/lib/cameraKeyframes";
 import { normalizer } from "@/lib/tuneModel";
@@ -144,6 +145,8 @@ function Scene({ quality, mobile }: { quality: 0 | 1 | 2; mobile: boolean }) {
         <OptionalModel name="lays_bag" onLoad={normalizer("food")} />
       </group>
       {/* souris procédurale interactive : axe long orienté comme sur la photo (boutons vers l'arrière) */}
+      {/* lampe de bureau articulée : éclaire la scène la nuit, clic = allumer / éteindre */}
+      <DeskLamp shadows={!mobile} />
       <MiniFan />
       <Mouse position={PLACEMENT.mouse.position} rotation={[0, PLACEMENT.mouse.rotationY - Math.PI / 2, 0]} />
       <OptionalModel name="mini_figurine" {...PLACEMENT.figurine} onLoad={normalizer("figurine")} placeholder={{ size: [0.035, 0.045, 0.035], color: "#c9a27a" }} />
