@@ -216,7 +216,7 @@ function Scene({ quality, mobile }: { quality: 0 | 1 | 2; mobile: boolean }) {
       </Wobble>
       <ToiletPaper />
       <group position={bowl.position} rotation={[0, bowl.rotationY, 0]} scale={bowl.scale ?? 1}>
-        {/* bol blanc procédural garni du contenu du ramen Sketchfab (noodles_bowl_sf.glb) + baguettes */}
+        {/* bol blanc procédural + garniture tantanmen procédurale (RamenToppings) + baguettes */}
         <group position={[-0.049, 0, 0]}>
           <RamenBowl />
         </group>

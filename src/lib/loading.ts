@@ -5,5 +5,5 @@ export const SCENE_READY = "diorama-ready";
 export const loadState = { ready: false };
 
 // Assets de la première image, préchargés dès le HTML (layout.tsx) pour ne pas attendre le JS de la scène.
-export const PRELOAD_MODELS = ["macbook", "noodles_bowl_sf", "lays_bag", "mini_figurine"].map((n) => `/models/glb/${n}.glb`);
+export const PRELOAD_MODELS = ["macbook", "lays_bag", "mini_figurine"].map((n) => `/models/glb/${n}.glb`);
 export const PRELOAD_TEXTURES = ["/textures/notebook_cover.jpg", "/textures/notebook_spread.jpg", "/textures/pocari_label.jpg", "/textures/bit_studio_flyer.jpg"];
