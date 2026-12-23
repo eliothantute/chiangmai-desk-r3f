@@ -13,6 +13,7 @@ const nbOff = new THREE.Vector3(), nbPos = new THREE.Vector3(), nbTarget = new T
 // site en direct : face à l'écran (centre de la dalle + 0,34 m le long de sa normale (0, 0.31, 0.95))
 const SITE_TARGET = new THREE.Vector3(0, 0.122, -0.24);
 const SITE_POS = SITE_TARGET.clone().add(new THREE.Vector3(0, 0.309, 0.951).multiplyScalar(0.34));
+const SITE_POS_PORTRAIT = SITE_TARGET.clone().add(new THREE.Vector3(0, 0.309, 0.951).multiplyScalar(0.66)); // écran en pleine largeur
 
 export default function CameraRig() {
   const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
@@ -25,7 +26,9 @@ export default function CameraRig() {
     s.p += (scroll.progress - s.p) * (1 - Math.exp(-dt * 7));
     // fenêtre plus étroite que 16:9 : on garde le champ HORIZONTAL des keyframes (sinon les objets au bord de la table
     // — ventilateur, PQ — sortent du cadre), plafonné pour ne pas déformer en portrait
-    const fov = widenForAspect(sampleCamera(s.p, s.pos, s.target), state.size.width / state.size.height);
+    const aspect = state.size.width / state.size.height;
+    const portrait = aspect < 0.8; // téléphone / tablette en portrait : keyframes dédiées (cameraKeyframes.ts)
+    const fov = portrait ? sampleCamera(s.p, s.pos, s.target, true) : widenForAspect(sampleCamera(s.p, s.pos, s.target), aspect);
 
     // léger parallaxe selon la souris (désactivé en plan serré pour ne pas faire bouger l'écran)
     const k = THREE.MathUtils.smoothstep(s.p, 0.2, 0.4) * 0.03;
@@ -37,7 +40,8 @@ export default function CameraRig() {
     if (notebook.e > 0.001) {
       const e = THREE.MathUtils.smootherstep(notebook.e, 0, 1);
       const yaw = NOTEBOOK_POSE.rotationY;
-      const off = nbOff.set(0, 0.42, 0.24).applyAxisAngle(Y, yaw); // penché au-dessus du carnet, comme pour le lire
+      // penché au-dessus du carnet, comme pour le lire ; en portrait on recule pour que la double page tienne en largeur
+      const off = nbOff.set(0, 0.42, 0.24).multiplyScalar(portrait ? 1.75 : 1).applyAxisAngle(Y, yaw);
       s.pos.lerp(nbPos.set(...NOTEBOOK_FOCUS).add(off), e);
       s.target.lerp(nbTarget.set(...NOTEBOOK_FOCUS), e);
       s.look.lerp(s.target, e); // pas de retard de visée pendant le vol
@@ -47,7 +51,7 @@ export default function CameraRig() {
     site.e = THREE.MathUtils.damp(site.e, site.index >= 0 ? 1 : 0, 3.2, dt);
     if (site.e > 0.001) {
       const e = THREE.MathUtils.smootherstep(site.e, 0, 1);
-      s.pos.lerp(SITE_POS, e);
+      s.pos.lerp(portrait ? SITE_POS_PORTRAIT : SITE_POS, e);
       s.target.lerp(SITE_TARGET, e);
       s.look.lerp(s.target, e);
     }
@@ -59,8 +63,8 @@ export default function CameraRig() {
     s.look.lerp(s.target, 1 - Math.exp(-dt * 12));
     camera.lookAt(s.look);
     focus.copy(s.look);
-    let f = THREE.MathUtils.lerp(fov, 36, THREE.MathUtils.smootherstep(notebook.e, 0, 1));
-    f = THREE.MathUtils.lerp(f, 34, THREE.MathUtils.smootherstep(site.e, 0, 1));
+    let f = THREE.MathUtils.lerp(fov, portrait ? 52 : 36, THREE.MathUtils.smootherstep(notebook.e, 0, 1));
+    f = THREE.MathUtils.lerp(f, portrait ? 52 : 34, THREE.MathUtils.smootherstep(site.e, 0, 1));
     if (Math.abs(camera.fov - f) > 1e-3) {
       camera.fov = f;
       camera.updateProjectionMatrix();

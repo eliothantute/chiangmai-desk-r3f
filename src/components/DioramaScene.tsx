@@ -202,7 +202,7 @@ export default function DioramaScene() {
   return (
     <Canvas
       shadows={LITE ? false : "percentage"} // lite : ombres de contact seulement
-      dpr={MOBILE ? [1, 1.5] : [1, 2]} // iPhone DPR 3 : on plafonne (mémoire GPU des cibles de post-traitement)
+      dpr={[1, 2]} // mobile en lite : sans post-traitement, on peut rendre en vraie résolution 2× (net) ; DPR 3 plafonné
       gl={{ antialias: true, powerPreference: "high-performance", toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: SCENE_CONFIG.exposure }}
       onCreated={({ gl, scene }) => {
         gl.domElement.addEventListener("webglcontextlost", (e) => { e.preventDefault(); setLost(true); });

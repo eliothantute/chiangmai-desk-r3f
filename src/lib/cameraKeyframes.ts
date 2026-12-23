@@ -18,10 +18,23 @@ export const KEYFRAMES: Keyframe[] = [
   { t: 1, pos: v(0.3, 0.55, 0.5), target: v(0.015, -0.032, -0.207), fov: 48 },
 ];
 
+// Portrait (téléphone) : la table (1,24 m) ne tient pas en largeur sans rendre les objets minuscules → parcours vertical
+// dédié, plans plus plongeants et champ plus large (vfov 55–62 ≈ hfov 28–32° sur un écran 9:19,5).
+const S_NORMAL = v(0, 0.309, 0.951);
+export const KEYFRAMES_PORTRAIT: Keyframe[] = [
+  { t: 0, pos: SCREEN_CENTER.clone().addScaledVector(S_NORMAL, 0.56), target: SCREEN_CENTER, fov: 58 },   // écran pleine largeur
+  { t: 0.25, pos: SCREEN_CENTER.clone().addScaledVector(S_NORMAL, 0.56), target: SCREEN_CENTER, fov: 58 },
+  { t: 0.55, pos: v(0.06, 0.95, 0.62), target: v(0.06, 0.0, -0.06), fov: 58 },                          // groupe central vu de haut
+  { t: 0.66, pos: v(-0.3, 0.62, 0.3), target: v(-0.3, 0.0, -0.18), fov: 56 },                            // carnet + figurine
+  { t: 0.8, pos: v(0.33, 0.66, 0.24), target: v(0.33, 0.04, -0.24), fov: 56 },                            // bouteille, ventilateur, PQ
+  { t: 0.95, pos: v(0.06, 1.35, 0.72), target: v(0.05, 0.0, -0.12), fov: 60 },                           // vue d'ensemble plongeante
+  { t: 1, pos: v(0.06, 1.35, 0.72), target: v(0.05, 0.0, -0.12), fov: 60 },
+];
+
 const ease = (u: number) => u * u * (3 - 2 * u);
 
-export function sampleCamera(p: number, outPos: THREE.Vector3, outTarget: THREE.Vector3): number {
-  const k = KEYFRAMES;
+export function sampleCamera(p: number, outPos: THREE.Vector3, outTarget: THREE.Vector3, portrait = false): number {
+  const k = portrait ? KEYFRAMES_PORTRAIT : KEYFRAMES;
   let i = 0;
   while (i < k.length - 2 && p > k[i + 1].t) i++;
   const a = k[i], b = k[i + 1];
