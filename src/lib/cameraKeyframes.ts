@@ -24,11 +24,13 @@ const S_NORMAL = v(0, 0.309, 0.951);
 export const KEYFRAMES_PORTRAIT: Keyframe[] = [
   { t: 0, pos: SCREEN_CENTER.clone().addScaledVector(S_NORMAL, 0.56), target: SCREEN_CENTER, fov: 58 },   // écran pleine largeur
   { t: 0.25, pos: SCREEN_CENTER.clone().addScaledVector(S_NORMAL, 0.56), target: SCREEN_CENTER, fov: 58 },
-  { t: 0.55, pos: v(0.06, 0.95, 0.62), target: v(0.06, 0.0, -0.06), fov: 58 },                          // groupe central vu de haut
+  { t: 0.55, pos: v(0.09, 0.74, 0.44), target: v(0.09, 0.0, -0.05), fov: 58 },                          // groupe central vu de haut (cadré serré : il remplit l'écran)
   { t: 0.66, pos: v(-0.3, 0.62, 0.3), target: v(-0.3, 0.0, -0.18), fov: 56 },                            // carnet + figurine
   { t: 0.8, pos: v(0.33, 0.66, 0.24), target: v(0.33, 0.04, -0.24), fov: 56 },                            // bouteille, ventilateur, PQ
-  { t: 0.95, pos: v(0.06, 1.35, 0.72), target: v(0.05, 0.0, -0.12), fov: 60 },                           // vue d'ensemble plongeante
-  { t: 1, pos: v(0.06, 1.35, 0.72), target: v(0.05, 0.0, -0.12), fov: 60 },
+  // fin = chapitre « projets » : MacBook au centre, assez près pour que la liste de l'écran se lise et se touche du doigt
+  // (la table entière rendait les lignes minuscules) ; bol, chips et bouteille restent dans le cadre
+  { t: 0.95, pos: v(0.07, 0.64, 0.45), target: v(0.06, 0.05, -0.12), fov: 58 },
+  { t: 1, pos: v(0.07, 0.64, 0.45), target: v(0.06, 0.05, -0.12), fov: 58 },
 ];
 
 const ease = (u: number) => u * u * (3 - 2 * u);
