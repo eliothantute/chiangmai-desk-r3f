@@ -21,6 +21,7 @@ import Steam from "./Steam";
 import { PLACEMENT, POCARI_TARGET, TABLE_POSE } from "@/lib/cameraKeyframes";
 import { normalizer } from "@/lib/tuneModel";
 import { attachScreenVideo } from "@/lib/screenVideo";
+import { LITE, LITE_MAX_TEX } from "@/lib/device";
 
 // Rendu « studio » clair (jour). Toutes les valeurs d'ambiance sont ici pour pouvoir basculer vers un futur mode « Nuit Chiang Mai ».
 // La scène est en mètres réels (table 1,24 m) : les distances (fog, lumière, ombres) sont à l'échelle de la scène.
@@ -137,13 +138,51 @@ function Scene({ quality, mobile }: { quality: 0 | 1 | 2; mobile: boolean }) {
       <AutoClear on={false} />
 
       <CameraRig />
-      <Effects quality={quality} />
+      {/* lite : aucun post-traitement (cibles de rendu plein écran) ; le tone mapping ACES du renderer suffit */}
+      {!mobile && <Effects quality={quality} />}
     </>
   );
 }
 
-// mobile / tablette : écran tactile ou petit écran (évalué côté client : ce module est chargé sans SSR)
-const MOBILE = matchMedia("(pointer: coarse)").matches || Math.min(screen.width, screen.height) < 600;
+const MOBILE = LITE; // mobile / tablette (voir src/lib/device.ts)
+
+// Mode lite : plafonne les textures à LITE_MAX_TEX px et retire les normal maps des modèles IA, au fil des chargements
+// (les .glb arrivent de façon asynchrone ; une texture déjà envoyée au GPU est ré-uploadée en plus petit).
+function LiteTextures() {
+  const scene = useThree((st) => st.scene);
+  const done = useRef(new WeakSet<object>());
+  const frame = useRef(0);
+  useFrame(() => {
+    // toutes les 15 images pendant ~30 s (le temps que tous les .glb et textures soient chargés)
+    if (frame.current++ % 15 !== 0 || frame.current > 1800) return;
+    scene.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      for (const m of (Array.isArray(mesh.material) ? mesh.material : [mesh.material]) as THREE.MeshStandardMaterial[]) {
+        if (done.current.has(m)) continue;
+        done.current.add(m);
+        if (m.normalMap && m.name.startsWith("tripo")) { m.normalMap = null; m.needsUpdate = true; }
+        for (const k of ["map", "emissiveMap", "roughnessMap", "metalnessMap", "aoMap"] as const) {
+          const t = m[k] as THREE.Texture | null;
+          if (t && !done.current.has(t)) { done.current.add(t); shrink(t); }
+        }
+      }
+    });
+  });
+  return null;
+}
+function shrink(t: THREE.Texture) {
+  const im = t.image as { width?: number; height?: number; close?: () => void } | undefined;
+  if (!im?.width || !im.height || (t as THREE.VideoTexture).isVideoTexture) return;
+  const k = LITE_MAX_TEX / Math.max(im.width, im.height);
+  if (k >= 1) return;
+  const c = document.createElement("canvas");
+  c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+  c.getContext("2d")!.drawImage(im as CanvasImageSource, 0, 0, c.width, c.height);
+  im.close?.(); // ImageBitmap d'origine libéré
+  t.image = c;
+  t.needsUpdate = true;
+}
 
 export default function DioramaScene() {
   // ?q=0|1|2 force un niveau de qualité (debug / comparaison)
@@ -162,14 +201,18 @@ export default function DioramaScene() {
     );
   return (
     <Canvas
-      shadows="percentage"
+      shadows={LITE ? false : "percentage"} // lite : ombres de contact seulement
       dpr={MOBILE ? [1, 1.5] : [1, 2]} // iPhone DPR 3 : on plafonne (mémoire GPU des cibles de post-traitement)
       gl={{ antialias: true, powerPreference: "high-performance", toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: SCENE_CONFIG.exposure }}
-      onCreated={({ gl }) => gl.domElement.addEventListener("webglcontextlost", (e) => { e.preventDefault(); setLost(true); })}
+      onCreated={({ gl, scene }) => {
+        gl.domElement.addEventListener("webglcontextlost", (e) => { e.preventDefault(); setLost(true); });
+        if (process.env.NODE_ENV !== "production") (globalThis as { __three?: unknown }).__three = { gl, scene }; // inspection mémoire (dev)
+      }}
       camera={{ fov: SCENE_CONFIG.fov, near: 0.02, far: 10, position: [0, 0.2, 0.09] }} // position réelle : CameraRig (scroll)
     >
       <PerformanceMonitor flipflops={3} onDecline={() => setQuality((q) => (Math.max(0, q - 1) as 0 | 1 | 2))} />
       <Scene quality={quality} mobile={MOBILE} />
+      {LITE && <LiteTextures />}
     </Canvas>
   );
 }

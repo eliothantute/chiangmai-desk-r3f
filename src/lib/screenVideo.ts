@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { LITE } from "./device";
 
 // Écran du MacBook : vraie capture animée de l'accueil eliotlab.fr (public/videos/eliotlab_home.mp4, boucle de 8,6 s
 // enregistrée par scripts/record-screen.mjs). La texture fixe embarquée dans le .glb reste affichée tant que la vidéo charge.
@@ -24,6 +25,7 @@ function getVideoTexture() {
 }
 
 export function attachScreenVideo(scene: THREE.Object3D) {
+  if (LITE) return; // mobile : capture fixe embarquée dans le .glb (les textures vidéo WebGL font sauter la mémoire sur iOS)
   scene.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh) return;
