@@ -106,7 +106,12 @@ const PRESETS: Record<Preset, (m: Mat) => void> = {
     if (m.name === "M_Pocari_PET" || m.name === "M_Pocari_Liquid") return set(m, { metalness: 0, roughness: 0.2, envMapIntensity: 1.1 });
   },
   toiletRoll: (m) => set(m, { color: "#f5f2eb", metalness: 0, roughness: 0.7, envMapIntensity: 0.3 }),
-  figurine: (m) => set(m, { metalness: 0, roughness: 0.75, envMapIntensity: 0.3, dropPbrMaps: true }),
+  // figurine (Shin-chan) : vinyle peint verni, lumineux — reflets nets mais sans « miroir » sur la table
+  figurine: (m) => {
+    set(m, { metalness: 0, roughness: 0.32, envMapIntensity: 0.95, dropPbrMaps: true });
+    m.color.multiplyScalar(1.12); // texture IA un peu terne
+    if (m.map) { m.emissiveMap = m.map; m.emissive.set("#ffffff"); m.emissiveIntensity = 0.16; } // éclat propre, sans dépendre de la lumière
+  },
 };
 
 // Parcourt le .glb : réglages par nom (tuneModel) puis preset studio ; ombres portées et reçues partout.
