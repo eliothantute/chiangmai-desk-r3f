@@ -5,7 +5,7 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 import Lenis from "lenis";
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
-import { GRAB_CHANGED, deskCursor, notebook, scroll } from "@/lib/scroll";
+import { GRAB_CHANGED, SITE_FULL, deskCursor, notebook, scroll, site } from "@/lib/scroll";
 import { CLOSE_NOTEBOOK, OPEN_NOTEBOOK } from "@/lib/notebook";
 import { CLOSE_SITE, OPEN_SITE, PROJECTS } from "@/lib/projects";
 import { NIGHT_CHANGED, TOGGLE_NIGHT, ambience } from "@/lib/ambience";
@@ -19,6 +19,7 @@ export default function Diorama() {
   const [siteIdx, setSiteIdx] = useState(-1);
   const [grabbed, setGrabbed] = useState(false);
   const [night, setNight] = useState(false);
+  const [full, setFull] = useState(false); // page du projet en plein écran (fin de la plongée dans l'écran)
 
   useEffect(() => {
     gsap.registerPlugin(ScrollTrigger);
@@ -33,7 +34,8 @@ export default function Diorama() {
     const close = () => { notebook.open = false; setNbOpen(false); lenis.start(); document.body.style.cursor = ""; };
     // site en direct sur l'écran : même principe (scroll figé, caméra face à l'écran)
     const openSite = (e: Event) => { setSiteIdx((e as CustomEvent<number>).detail); lenis.stop(); };
-    const closeSite = () => { setSiteIdx(-1); lenis.start(); };
+    const closeSite = () => { setSiteIdx(-1); setFull(false); site.full = false; lenis.start(); };
+    const siteFull = () => setFull(true);
     const key = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       if (notebook.open) close();
@@ -47,6 +49,7 @@ export default function Diorama() {
     window.addEventListener(NIGHT_CHANGED, nightChanged);
     window.addEventListener(OPEN_SITE, openSite);
     window.addEventListener(CLOSE_SITE, closeSite);
+    window.addEventListener(SITE_FULL, siteFull);
     window.addEventListener("keydown", key);
 
     const st = ScrollTrigger.create({
@@ -64,6 +67,7 @@ export default function Diorama() {
       window.removeEventListener(NIGHT_CHANGED, nightChanged);
       window.removeEventListener(OPEN_SITE, openSite);
       window.removeEventListener(CLOSE_SITE, closeSite);
+      window.removeEventListener(SITE_FULL, siteFull);
       window.removeEventListener("keydown", key);
       notebook.open = false;
       st.kill();
@@ -79,11 +83,23 @@ export default function Diorama() {
         <DioramaScene />
       </div>
 
+      {/* page du projet en plein écran : préchargée (invisible) pendant la plongée, fondu à l'arrivée de la caméra */}
+      {siteIdx >= 0 && (
+        <iframe
+          key={siteIdx}
+          src={PROJECTS[siteIdx].href}
+          title={PROJECTS[siteIdx].name}
+          data-lenis-prevent=""
+          referrerPolicy="strict-origin-when-cross-origin"
+          className={`fixed inset-0 z-10 h-full w-full border-0 bg-white transition-opacity duration-500 ${full ? "opacity-100" : "pointer-events-none opacity-0"}`}
+        />
+      )}
+
       {/* jour / nuit */}
       <button
         onClick={() => window.dispatchEvent(new Event(TOGGLE_NIGHT))}
         aria-label={night ? "Passer en mode jour" : "Passer en mode nuit"}
-        className="fixed left-6 top-6 z-20 rounded-full border border-zinc-900/30 bg-[#eae6df]/70 px-4 py-2 font-mono text-xs uppercase tracking-wider text-zinc-900 backdrop-blur transition hover:bg-zinc-900 hover:text-white"
+        className={`fixed left-6 top-6 z-20 ${siteIdx >= 0 ? "pointer-events-none opacity-0" : ""} rounded-full border border-zinc-900/30 bg-[#eae6df]/70 px-4 py-2 font-mono text-xs uppercase tracking-wider text-zinc-900 backdrop-blur transition hover:bg-zinc-900 hover:text-white`}
       >
         {night ? "☀ Jour" : "☾ Nuit"}
       </button>

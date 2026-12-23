@@ -4,7 +4,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { useMemo } from "react";
 import * as THREE from "three";
 import { NOTEBOOK_FOCUS, NOTEBOOK_POSE, sampleCamera } from "@/lib/cameraKeyframes";
-import { focus, notebook, scroll, site } from "@/lib/scroll";
+import { SITE_FULL, focus, notebook, scroll, site } from "@/lib/scroll";
 
 // Caméra pilotée par le scroll : interpole entre les keyframes des 4 chapitres, avec amortissement
 // (le scroll Lenis est déjà lissé ; l'amortissement ici lisse les à-coups de ScrollTrigger).
@@ -12,8 +12,15 @@ const Y = new THREE.Vector3(0, 1, 0);
 const nbOff = new THREE.Vector3(), nbPos = new THREE.Vector3(), nbTarget = new THREE.Vector3();
 // site en direct : face à l'écran (centre de la dalle + 0,34 m le long de sa normale (0, 0.31, 0.95))
 const SITE_TARGET = new THREE.Vector3(0, 0.122, -0.24);
-const SITE_POS = SITE_TARGET.clone().add(new THREE.Vector3(0, 0.309, 0.951).multiplyScalar(0.34));
-const SITE_POS_PORTRAIT = SITE_TARGET.clone().add(new THREE.Vector3(0, 0.309, 0.951).multiplyScalar(0.66)); // écran en pleine largeur
+// plongée dans l'écran : la caméra s'arrête à la distance où la dalle (0,286 × 0,186 m) COUVRE exactement la fenêtre,
+// puis la page prend le relais en plein écran (événement SITE_FULL)
+const SITE_N = new THREE.Vector3(0, 0.309, 0.951);
+const SITE_POS = new THREE.Vector3();
+const SITE_FOV = 34, SITE_FOV_PORTRAIT = 52;
+function coverDistance(fovDeg: number, aspect: number) {
+  const tv = Math.tan(THREE.MathUtils.degToRad(fovDeg) / 2), th = tv * aspect;
+  return Math.min(0.093 / tv, 0.143 / th) * 0.97; // la plus proche des deux = l'écran déborde légèrement des deux côtés
+}
 
 export default function CameraRig() {
   const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
@@ -48,10 +55,11 @@ export default function CameraRig() {
     }
 
     // site ouvert sur l'écran : la caméra se place face à la dalle pour pouvoir naviguer dans le site
-    site.e = THREE.MathUtils.damp(site.e, site.index >= 0 ? 1 : 0, 3.2, dt);
+    site.e = THREE.MathUtils.damp(site.e, site.index >= 0 ? 1 : 0, site.index >= 0 ? 2.1 : 2.6, dt); // plongée ≈ 2 s, recul un peu plus vif
     if (site.e > 0.001) {
       const e = THREE.MathUtils.smootherstep(site.e, 0, 1);
-      s.pos.lerp(portrait ? SITE_POS_PORTRAIT : SITE_POS, e);
+      SITE_POS.copy(SITE_TARGET).addScaledVector(SITE_N, coverDistance(portrait ? SITE_FOV_PORTRAIT : SITE_FOV, aspect));
+      s.pos.lerp(SITE_POS, e);
       s.target.lerp(SITE_TARGET, e);
       s.look.lerp(s.target, e);
     }
@@ -64,7 +72,9 @@ export default function CameraRig() {
     camera.lookAt(s.look);
     focus.copy(s.look);
     let f = THREE.MathUtils.lerp(fov, portrait ? 52 : 36, THREE.MathUtils.smootherstep(notebook.e, 0, 1));
-    f = THREE.MathUtils.lerp(f, portrait ? 52 : 34, THREE.MathUtils.smootherstep(site.e, 0, 1));
+    f = THREE.MathUtils.lerp(f, portrait ? SITE_FOV_PORTRAIT : SITE_FOV, THREE.MathUtils.smootherstep(site.e, 0, 1));
+    // arrivée dans l'écran → plein écran
+    if (site.index >= 0 && !site.full && site.e > 0.985) { site.full = true; window.dispatchEvent(new Event(SITE_FULL)); }
     if (Math.abs(camera.fov - f) > 1e-3) {
       camera.fov = f;
       camera.updateProjectionMatrix();

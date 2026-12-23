@@ -5,7 +5,7 @@ import { useEffect, useMemo } from "react";
 import { CSS3DObject, CSS3DRenderer } from "three/examples/jsm/renderers/CSS3DRenderer.js";
 import * as THREE from "three";
 import { CLOSE_SITE, OPEN_SITE, PROJECTS } from "@/lib/projects";
-import { site } from "@/lib/scroll";
+import { SITE_FULL, site } from "@/lib/scroll";
 
 // Site en direct sur l'écran du MacBook : une <iframe> placée exactement sur la dalle par un CSS3DRenderer
 // (calque DOM synchronisé avec la caméra three.js, au-dessus du canvas). Dalle : centre (0, 0.122, −0.24),
@@ -50,15 +50,18 @@ export default function ScreenSite() {
       frame.style.opacity = "1";
       frame.style.pointerEvents = "auto";
     };
+    // plein écran : la page DOM (Diorama.tsx) prend le relais ; l'écran garde le site pour la sortie
+    const full = () => { frame.style.pointerEvents = "none"; };
+    // retour : la caméra ressort de l'écran en montrant encore le site, qui s'efface en fin de recul (useFrame)
     const close = () => {
       site.index = -1;
-      frame.style.opacity = "0";
       frame.style.pointerEvents = "none";
-      setTimeout(() => { if (site.index < 0) iframe.src = "about:blank"; }, 600); // décharge le site une fois masqué
     };
     window.addEventListener(OPEN_SITE, open);
     window.addEventListener(CLOSE_SITE, close);
+    window.addEventListener(SITE_FULL, full);
     return () => {
+      window.removeEventListener(SITE_FULL, full);
       window.removeEventListener(OPEN_SITE, open);
       window.removeEventListener(CLOSE_SITE, close);
       renderer.domElement.remove();
@@ -68,6 +71,11 @@ export default function ScreenSite() {
 
   useEffect(() => renderer.setSize(size.width, size.height), [renderer, size]);
   useFrame(() => {
+    // fin du recul : on masque puis on décharge le site
+    if (site.index < 0 && frame.style.opacity === "1" && site.e < 0.35) {
+      frame.style.opacity = "0";
+      setTimeout(() => { if (site.index < 0) iframe.src = "about:blank"; }, 600);
+    }
     if (frame.style.opacity === "0" && site.e < 0.001) return; // rien à afficher
     renderer.render(scene, camera);
   });

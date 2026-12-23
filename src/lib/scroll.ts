@@ -9,7 +9,9 @@ export const focus = new THREE.Vector3();
 export const notebook = { open: false, e: 0 };
 
 // Site en direct sur l'écran : `index` du projet affiché (-1 = aucun) ; `e` = progression lissée du rapprochement caméra.
-export const site = { index: -1, e: 0 };
+export const site = { index: -1, e: 0, full: false };
+// la caméra a fini de plonger dans l'écran : la page passe en plein écran (iframe DOM, Diorama.tsx)
+export const SITE_FULL = "site-full";
 
 // Souris du bureau pilotée par la vraie souris : position du curseur virtuel sur l'écran du MacBook (u, v ∈ [0, 1],
 // v vers le haut) et état actif (visible). Écrit par Mouse.tsx, lu par ScreenUI (curseur dessiné + survol des projets).
