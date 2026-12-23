@@ -16,11 +16,11 @@ import { SOUND_CHANGED, isSoundOn, play, playWhoosh, setSound, stopSoundEngine }
 const DioramaScene = dynamic(() => import("./DioramaScene"), { ssr: false });
 
 
-const ICON_BTN =
-  "flex h-10 w-10 items-center justify-center rounded-full border border-zinc-900/30 bg-[#eae6df]/70 text-zinc-900 backdrop-blur transition hover:bg-zinc-900 hover:text-white";
-// icônes au trait, 18 px, épaisseur 1,6 (dessinées ici : pas de dépendance)
+// icône seule (sans pastille) : zone de clic de 40 px, teinte qui suit le jour / la nuit pour rester lisible
+const ICON_BTN = "flex h-10 w-10 items-center justify-center opacity-70 transition hover:scale-110 hover:opacity-100";
+// icônes au trait, 22 px, épaisseur 1,5 (dessinées ici : pas de dépendance)
 const Svg = ({ children }: { children: React.ReactNode }) => (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
+  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
 );
 const MoonIcon = () => <Svg><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z" /></Svg>;
 const SunIcon = () => (
@@ -138,7 +138,7 @@ export default function Diorama() {
       )}
 
       {/* jour / nuit + son : icônes rondes (libellé au survol via title, et pour les lecteurs d'écran via aria-label) */}
-      <div className={`fixed left-6 top-6 z-20 flex gap-2 transition ${siteIdx >= 0 ? "pointer-events-none opacity-0" : ""}`}>
+      <div className={`fixed left-4 top-4 z-20 flex gap-1 transition-[opacity,color] duration-700 ${night ? "text-zinc-100" : "text-zinc-900"} ${siteIdx >= 0 ? "pointer-events-none opacity-0" : ""}`}>
         <button
           onClick={() => window.dispatchEvent(new Event(TOGGLE_NIGHT))}
           aria-label={night ? "Passer en mode jour" : "Passer en mode nuit"}
