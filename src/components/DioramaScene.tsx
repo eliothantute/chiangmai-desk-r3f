@@ -65,7 +65,7 @@ function AutoClear({ on }: { on: boolean }) {
   return null;
 }
 
-function Scene({ quality }: { quality: 0 | 1 | 2 }) {
+function Scene({ quality, mobile }: { quality: 0 | 1 | 2; mobile: boolean }) {
   const bowl = PLACEMENT.bowl;
   return (
     <>
@@ -81,7 +81,7 @@ function Scene({ quality }: { quality: 0 | 1 | 2 }) {
         intensity={SCENE_CONFIG.dirLightIntensity}
         color="#fff5e6"
         castShadow
-        shadow-mapSize={[2048, 2048]}
+        shadow-mapSize={mobile ? [1024, 1024] : [2048, 2048]}
         shadow-radius={3}
         shadow-bias={-0.0001}
         shadow-normalBias={0.002}
@@ -93,7 +93,7 @@ function Scene({ quality }: { quality: 0 | 1 | 2 }) {
         shadow-camera-far={5}
       />
       <ScreenGlow />
-      <Environment resolution={256} frames={1} environmentIntensity={SCENE_CONFIG.envIntensity}>
+      <Environment resolution={mobile ? 128 : 256} frames={1} environmentIntensity={SCENE_CONFIG.envIntensity}>
         <Lightformer intensity={2} position={[0, 5, 1]} rotation-x={Math.PI / 2} scale={[10, 5, 1]} color="#ffffff" />
         <Lightformer intensity={1.5} position={[-5, 2, -2]} rotation-y={Math.PI / 2} scale={[8, 4, 1]} color="#dbeafe" />
       </Environment>
@@ -133,7 +133,7 @@ function Scene({ quality }: { quality: 0 | 1 | 2 }) {
 
       {/* ombres de contact douces sous chaque objet (en plus de l'ombre portée de la clé) */}
       <AutoClear on />
-      <ContactShadows position={[0, 0.002, 0]} scale={3.5} far={0.4} blur={1.8} opacity={SCENE_CONFIG.contactShadowOpacity} color="#1e1b18" resolution={1024} />
+      <ContactShadows position={[0, 0.002, 0]} scale={3.5} far={0.4} blur={1.8} opacity={SCENE_CONFIG.contactShadowOpacity} color="#1e1b18" resolution={mobile ? 512 : 1024} />
       <AutoClear on={false} />
 
       <CameraRig />
@@ -142,22 +142,34 @@ function Scene({ quality }: { quality: 0 | 1 | 2 }) {
   );
 }
 
+// mobile / tablette : écran tactile ou petit écran (évalué côté client : ce module est chargé sans SSR)
+const MOBILE = matchMedia("(pointer: coarse)").matches || Math.min(screen.width, screen.height) < 600;
+
 export default function DioramaScene() {
   // ?q=0|1|2 force un niveau de qualité (debug / comparaison)
   const [quality, setQuality] = useState<0 | 1 | 2>(() => {
     const forced = new URLSearchParams(location.search).get("q");
     if (forced === "0" || forced === "1" || forced === "2") return Number(forced) as 0 | 1 | 2;
-    return matchMedia("(pointer: coarse)").matches ? 1 : 2;
+    return MOBILE ? 0 : 2;
   });
+  // contexte WebGL perdu (mémoire GPU saturée sur mobile) : message + rechargement plutôt qu'un écran vide
+  const [lost, setLost] = useState(false);
+  if (lost)
+    return (
+      <div className="flex h-full items-center justify-center p-8 text-center font-mono text-xs uppercase tracking-wider text-zinc-700">
+        <button onClick={() => location.reload()}>La scène 3D a été interrompue par le navigateur — toucher pour recharger</button>
+      </div>
+    );
   return (
     <Canvas
       shadows="percentage"
-      dpr={[1, 2]}
+      dpr={MOBILE ? [1, 1.5] : [1, 2]} // iPhone DPR 3 : on plafonne (mémoire GPU des cibles de post-traitement)
       gl={{ antialias: true, powerPreference: "high-performance", toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: SCENE_CONFIG.exposure }}
+      onCreated={({ gl }) => gl.domElement.addEventListener("webglcontextlost", (e) => { e.preventDefault(); setLost(true); })}
       camera={{ fov: SCENE_CONFIG.fov, near: 0.02, far: 10, position: [0, 0.2, 0.09] }} // position réelle : CameraRig (scroll)
     >
       <PerformanceMonitor flipflops={3} onDecline={() => setQuality((q) => (Math.max(0, q - 1) as 0 | 1 | 2))} />
-      <Scene quality={quality} />
+      <Scene quality={quality} mobile={MOBILE} />
     </Canvas>
   );
 }
