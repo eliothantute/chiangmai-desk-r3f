@@ -186,7 +186,7 @@ export default function Diorama() {
       <div className={`pointer-events-none fixed bottom-6 left-1/2 z-20 -translate-x-1/2 rounded-full border border-zinc-900/20 bg-[#eae6df]/80 px-4 py-2 font-mono text-xs uppercase tracking-wider text-zinc-900 backdrop-blur transition pointer-coarse:bottom-[max(1.5rem,env(safe-area-inset-bottom))] pointer-coarse:w-max pointer-coarse:max-w-[calc(100vw-32px)] pointer-coarse:text-center pointer-coarse:text-[11px] pointer-coarse:leading-relaxed ${grabbed ? "opacity-100" : "opacity-0"}`}>
         <span className="pointer-coarse:hidden">Souris en main — pointe l’écran pour l’utiliser · clic ailleurs pour la lâcher</span>
         {/* au doigt : la souris se pilote en touchant directement l'écran du MacBook */}
-        <span className="hidden pointer-coarse:inline">Glisse sur l’écran · lève pour cliquer<br />touche ailleurs pour lâcher la souris</span>
+        <span className="hidden pointer-coarse:inline">Glisse sur l’écran pour viser<br />tape la souris pour cliquer</span>
       </div>
 
       {/* site en direct : retour à la liste + ouverture dans un vrai onglet */}

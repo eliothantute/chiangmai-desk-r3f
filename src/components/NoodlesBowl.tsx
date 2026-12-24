@@ -286,42 +286,88 @@ export function Chopsticks() {
   );
 }
 
-// bol blanc procédural + contenu du ramen Sketchfab + baguettes
-// Céramique « premium » : glaçure crème brillante (vernis) mouchetée de grès, glaçure qui s'affine et fonce un peu au
-// rebord, pied annulaire en argile brute mate. Textures canvas plaquées sur les UV du tour (u = tour, v = profil :
-// v = 0 au pied, v = 1 au centre du fond intérieur).
+// bol procédural + contenu du ramen Sketchfab + baguettes
+// Céramique « tenmoku » artisanale : glaçure noir-brun profonde et brillante qui s'amincit en rouille sur le rebord et
+// coule en fines stries « fourrure de lièvre » le long de la paroi, pied annulaire en grès brut mat. Le noir fait
+// ressortir le bouillon et répond au MacBook et à la souris. Textures canvas plaquées sur les UV du tour (u = tour,
+// v = profil : v = 0 au pied, v = 1 au centre du fond intérieur).
 const FOOT_V = 4.5 / (PROFILE.length - 1); // les 5 premiers points du profil = pied
 const RIM_V0 = 9 / (PROFILE.length - 1), RIM_V1 = 13 / (PROFILE.length - 1);
+const LIP_V = 11 / (PROFILE.length - 1); // sommet de la lèvre
 function useCeramicMaps() {
   return useMemo(() => {
-    const W = 1024, H = 512;
+    const W = 2048, H = 512;
     const mk = () => { const c = document.createElement("canvas"); c.width = W; c.height = H; return [c, c.getContext("2d")!] as const; };
     const yOf = (v: number) => H * (1 - v); // CanvasTexture : flipY → v = 0 en bas
     const r = rng(17);
-    // couleur
     const [cc, g] = mk();
-    g.fillStyle = "#f2ede3"; g.fillRect(0, 0, W, H);
-    for (let i = 0; i < 7000; i++) { // mouchetures de grès (fer) très fines
-      const a = 0.06 + r() * 0.2, s = 0.5 + r() * 1.0;
-      g.fillStyle = `rgba(${90 + r() * 40},${70 + r() * 30},${55 + r() * 20},${a})`;
-      g.beginPath(); g.arc(r() * W, r() * H, s, 0, Math.PI * 2); g.fill();
+    // fond : glaçure noir-brun, très légère variation d'épaisseur (bandes douces autour du bol)
+    g.fillStyle = "#17120f"; g.fillRect(0, 0, W, H);
+    for (let i = 0; i < 60; i++) {
+      const x = r() * W, w = 40 + r() * 160;
+      const gr = g.createLinearGradient(x - w, 0, x + w, 0);
+      gr.addColorStop(0, "rgba(60,38,24,0)"); gr.addColorStop(0.5, `rgba(60,38,24,${0.08 + r() * 0.12})`); gr.addColorStop(1, "rgba(60,38,24,0)");
+      g.fillStyle = gr; g.fillRect(x - w, yOf(RIM_V1), 2 * w, yOf(FOOT_V) - yOf(RIM_V1));
     }
-    // rebord : glaçure plus fine → teinte un peu plus chaude / sombre
-    const rim = g.createLinearGradient(0, yOf(RIM_V0), 0, yOf(RIM_V1));
-    rim.addColorStop(0, "rgba(150,120,90,0)"); rim.addColorStop(0.5, "rgba(150,120,90,0.22)"); rim.addColorStop(1, "rgba(150,120,90,0)");
-    g.fillStyle = rim; g.fillRect(0, yOf(RIM_V1), W, yOf(RIM_V0) - yOf(RIM_V1));
-    // pied : argile brute + ligne de coulure de glaçure irrégulière
-    g.fillStyle = "#c7b299"; g.fillRect(0, yOf(FOOT_V), W, H - yOf(FOOT_V));
-    for (let i = 0; i < 4000; i++) { g.fillStyle = `rgba(110,90,70,${0.1 + r() * 0.2})`; g.fillRect(r() * W, yOf(FOOT_V) + r() * (H - yOf(FOOT_V)), 1.5, 1.5); }
-    g.fillStyle = "#f2ede3";
-    for (let x = 0; x < W; x += 2) { const h = 3 + Math.abs(Math.sin(x * 0.05)) * 5 + r() * 4; g.fillRect(x, yOf(FOOT_V) - 1, 2, h); }
-    // masque glaçure (blanc) / argile (noir) → clearcoatMap ; rugosité : glaçure 0,28, argile 0,9
+    // fourrure de lièvre : stries fines qui partent du rebord et coulent vers le pied (dehors) / vers le fond (dedans)
+    const streak = (x: number, v0: number, v1: number, col: string, a: number, w: number) => {
+      const y0 = yOf(v0), y1 = yOf(v1);
+      const gr = g.createLinearGradient(0, y0, 0, y1);
+      gr.addColorStop(0, `rgba(${col},${a})`); gr.addColorStop(1, `rgba(${col},0)`);
+      g.strokeStyle = gr; g.lineWidth = w;
+      g.beginPath(); g.moveTo(x, y0);
+      const n = 8; let xx = x;
+      for (let k = 1; k <= n; k++) { xx += (r() - 0.5) * 1.6; g.lineTo(xx, y0 + (y1 - y0) * (k / n)); }
+      g.stroke();
+    };
+    // voile brun sous le rebord (la glaçure y est plus mince), qui se perd dans le noir vers le pied
+    const wash = g.createLinearGradient(0, yOf(RIM_V0 + 0.02), 0, yOf(RIM_V0 - 0.12));
+    wash.addColorStop(0, "rgba(92,48,22,0.55)"); wash.addColorStop(1, "rgba(92,48,22,0)");
+    g.fillStyle = wash; g.fillRect(0, yOf(RIM_V0 + 0.02), W, yOf(RIM_V0 - 0.12) - yOf(RIM_V0 + 0.02));
+    for (let i = 0; i < 3200; i++) {
+      const x = r() * W, len = Math.pow(r(), 3.2); // surtout courtes : quelques longues coulures seulement
+      const col = r() < 0.55 ? "128,70,34" : r() < 0.6 ? "168,104,56" : "84,52,32";
+      streak(x, RIM_V0 + 0.03, RIM_V0 + 0.03 - (0.03 + len * (RIM_V0 - FOOT_V - 0.05)), col, 0.12 + r() * 0.3, 0.5 + r() * 0.9); // dehors
+      if (r() < 0.4) streak(x, RIM_V1 - 0.02, RIM_V1 - 0.02 + 0.02 + len * 0.1, col, 0.1 + r() * 0.25, 0.5 + r() * 0.9);        // dedans
+    }
+    // lèvre : la glaçure s'amincit → rouille/ambre, plus clair au sommet, bord légèrement irrégulier
+    for (let x = 0; x < W; x += 2) {
+      const wob = (Math.sin(x * 0.013) + Math.sin(x * 0.041 + 1.3)) * 0.008 + (r() - 0.5) * 0.006;
+      const v0 = RIM_V0 + 0.02 + wob, v1 = RIM_V1 - 0.01 - wob;
+      const gr = g.createLinearGradient(0, yOf(v0), 0, yOf(v1));
+      gr.addColorStop(0, "rgba(120,58,22,0)");
+      gr.addColorStop(0.3, "rgba(128,62,24,0.85)");
+      gr.addColorStop((LIP_V - v0) / (v1 - v0), "rgba(176,104,52,1)");
+      gr.addColorStop(0.8, "rgba(120,58,22,0.8)");
+      gr.addColorStop(1, "rgba(120,58,22,0)");
+      g.fillStyle = gr; g.fillRect(x, yOf(v1), 2, yOf(v0) - yOf(v1));
+    }
+    // reflets cristallins discrets dans la glaçure (petites taches bleu-gris « oil spot »)
+    for (let i = 0; i < 900; i++) {
+      const v = FOOT_V + 0.03 + r() * (RIM_V0 - FOOT_V - 0.03);
+      g.fillStyle = `rgba(150,140,130,${0.05 + r() * 0.12})`;
+      g.beginPath(); g.arc(r() * W, yOf(v), 0.6 + r() * 1.2, 0, Math.PI * 2); g.fill();
+    }
+    // pied : grès brut chaud, chamotte, et bourrelet de glaçure figée juste au-dessus (bord irrégulier)
+    g.fillStyle = "#9a7a5c"; g.fillRect(0, yOf(FOOT_V), W, H - yOf(FOOT_V));
+    for (let i = 0; i < 9000; i++) { g.fillStyle = r() < 0.5 ? `rgba(70,50,36,${0.15 + r() * 0.3})` : `rgba(200,175,140,${0.1 + r() * 0.25})`; g.fillRect(r() * W, yOf(FOOT_V) + r() * (H - yOf(FOOT_V)), 1.5, 1.5); }
+    const drip: number[] = [];
+    for (let x = 0; x < W; x += 2) {
+      const h = 2 + Math.abs(Math.sin(x * 0.021)) * 6 + Math.max(0, Math.sin(x * 0.007 + 2)) * 8 + r() * 3;
+      drip.push(h);
+      g.fillStyle = "#120d0a"; g.fillRect(x, yOf(FOOT_V) - 2, 2, h);
+      g.fillStyle = "rgba(90,52,30,0.9)"; g.fillRect(x, yOf(FOOT_V) - 2 + h - 2, 2, 2); // la glaçure épaissie roussit au bord
+    }
+    // masque glaçure (blanc) / grès (noir) → clearcoatMap ; rugosité : glaçure 0,22, rouille du rebord 0,35, grès 0,9
     const [mc, mg] = mk();
     mg.fillStyle = "#fff"; mg.fillRect(0, 0, W, H);
-    mg.fillStyle = "#000"; mg.fillRect(0, yOf(FOOT_V) + 6, W, H);
+    mg.fillStyle = "#000";
+    drip.forEach((h, i) => mg.fillRect(i * 2, yOf(FOOT_V) - 2 + h, 2, H));
     const [rc, rg] = mk();
-    rg.fillStyle = "rgb(72,72,72)"; rg.fillRect(0, 0, W, H);
-    rg.fillStyle = "rgb(230,230,230)"; rg.fillRect(0, yOf(FOOT_V) + 6, W, H);
+    rg.fillStyle = "rgb(56,56,56)"; rg.fillRect(0, 0, W, H);
+    rg.fillStyle = "rgb(90,90,90)"; rg.fillRect(0, yOf(RIM_V1), W, yOf(RIM_V0) - yOf(RIM_V1));
+    rg.fillStyle = "rgb(230,230,230)";
+    drip.forEach((h, i) => rg.fillRect(i * 2, yOf(FOOT_V) - 2 + h, 2, H));
     const tex = (c: HTMLCanvasElement, srgb: boolean) => {
       const t = new THREE.CanvasTexture(c);
       t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8;
@@ -345,15 +391,11 @@ export function RamenBowl() {
           roughness={1}
           clearcoat={1}
           clearcoatMap={ceramic.clearcoatMap}
-          clearcoatRoughness={0.06}
+          clearcoatRoughness={0.05}
           metalness={0}
-          envMapIntensity={1.1}
+          envMapIntensity={2.2}
           side={THREE.DoubleSide}
         />
-      </mesh>
-      <mesh position={[0, RIM_Y, 0]} rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[0.0851, 0.0011, 6, 48]} />
-        <meshStandardMaterial color="#2b2d31" roughness={0.5} metalness={0} />
       </mesh>
       <Broth />
       <RamenContent />

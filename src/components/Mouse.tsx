@@ -24,9 +24,10 @@ const SCREEN_W = 0.286, SCREEN_H = 0.186;
 const screenPlane = new THREE.Plane().setFromNormalAndCoplanarPoint(SCREEN_N, SCREEN_C);
 const hit = new THREE.Vector3();
 const ACTIVE_FROM = 0.25; // saisissable une fois passé derrière l'écran
-// Tactile (pas de survol) : une fois la souris prise, le doigt posé sur l'écran du MacBook pilote directement la flèche
-// (et la souris du bureau en miroir), la ligne sous le doigt s'allume, et lever le doigt = clic. Le défilement est bloqué
-// tant que le doigt est sur l'écran ; toucher ailleurs relâche la souris. Desktop : inchangé.
+// Tactile (pas de survol) : une fois la souris prise, glisser le doigt sur l'écran du MacBook déplace la flèche (et la
+// souris du bureau en miroir) et allume la ligne visée, sans rien ouvrir ; taper sur la souris du bureau = clic (comme une
+// vraie souris). Le défilement est bloqué tant que le doigt est sur l'écran ; toucher ailleurs relâche la souris.
+// Desktop : inchangé.
 const TOUCH_MARGIN = 0.06; // tolérance hors de la dalle au posé du doigt (fraction de l'écran)
 const ndc = new THREE.Vector2();
 const touchRay = new THREE.Raycaster();
@@ -54,12 +55,21 @@ export function Mouse({
   const suppressTap = useRef(false); // le pointerdown qui relâche ne doit pas re-saisir au pointerup
   const touchMode = useRef(false); // dernière saisie au doigt : la position vient des touchers, pas du survol
   const touching = useRef(false); // doigt posé sur l'écran du MacBook
+  const mouseTap = useRef<[number, number] | null>(null); // doigt posé sur la souris du bureau (clic au lever)
   const { camera, gl } = useThree();
   // point de l'écran du MacBook sous (cx, cy) en coordonnées (u, v), avec une marge de tolérance ; null si hors
-  const screenUV = (cx: number, cy: number, margin: number) => {
+  const aim = (cx: number, cy: number) => {
     const r = gl.domElement.getBoundingClientRect();
     ndc.set(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
     touchRay.setFromCamera(ndc, camera);
+  };
+  const onDeskMouse = (cx: number, cy: number) => {
+    if (!groupRef.current) return false;
+    aim(cx, cy);
+    return touchRay.intersectObject(groupRef.current, true).length > 0;
+  };
+  const screenUV = (cx: number, cy: number, margin: number) => {
+    aim(cx, cy);
     if (!touchRay.ray.intersectPlane(screenPlane, hit)) return null;
     hit.sub(SCREEN_C);
     const u = 0.5 + hit.x / SCREEN_W, v = 0.5 + hit.dot(SCREEN_UP) / SCREEN_H;
@@ -104,8 +114,9 @@ export function Mouse({
     const down = (e: PointerEvent) => {
       if (!deskCursor.grabbed) return;
       if (e.pointerType !== "mouse") {
-        // doigt : posé sur l'écran → la flèche s'y place (le clic viendra au lever) ; ailleurs → relâche
+        // doigt : sur la souris → clic au lever ; sur l'écran → la flèche s'y place (pas de clic) ; ailleurs → relâche
         touchMode.current = true;
+        if (onDeskMouse(e.clientX, e.clientY)) { mouseTap.current = [e.clientX, e.clientY]; return; }
         const uv = laptop.c < 0.01 ? screenUV(e.clientX, e.clientY, TOUCH_MARGIN) : null;
         if (uv) { touching.current = true; moveTo(uv[0], uv[1]); deskCursor.active = true; }
         else { suppressTap.current = true; setGrab(false); }
@@ -124,11 +135,11 @@ export function Mouse({
       if (uv) moveTo(uv[0], uv[1]);
     };
     const up = (e: PointerEvent) => {
-      if (touching.current) {
-        touching.current = false;
-        // lever le doigt sur l'écran = clic ; s'il a glissé hors de l'écran, pas de clic
-        if (e.type === "pointerup" && screenUV(e.clientX, e.clientY, 0.02)) click();
-      }
+      touching.current = false; // lever le doigt de l'écran : la flèche reste où elle est, rien ne s'ouvre
+      const m = mouseTap.current;
+      mouseTap.current = null;
+      // tap sur la souris du bureau (doigt resté en place) = clic sur ce que vise la flèche
+      if (m && e.type === "pointerup" && Math.hypot(e.clientX - m[0], e.clientY - m[1]) < 12) click();
       requestAnimationFrame(() => { suppressTap.current = false; });
     };
     // doigt sur l'écran : pas de défilement de la page (sinon la scène part pendant qu'on vise)
