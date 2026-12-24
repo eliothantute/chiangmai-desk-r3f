@@ -20,3 +20,6 @@ brief/*.JPG
 
 # téléchargement Sketchfab brut, remplacé par public/models/glb/noodles_bowl_sf.glb
 public/models/glb/noodles_bowl_sketchfab/
+
+# sources audio originales (la version web compressée est dans public/music)
+audio_src/

@@ -1,4 +1,4 @@
-// Son du diorama, 100 % synthétisé (Web Audio) : aucun fichier, aucun droit. Coupé par défaut ; le bouton « Son » de
+// Son du diorama, synthétisé (Web Audio) + une musique de fond discrète (public/music, chargée seulement à l'activation). Coupé par défaut ; le bouton « Son » de
 // Diorama.tsx l'active (un geste utilisateur est requis par les navigateurs pour démarrer l'audio).
 // Ambiance : pluie tropicale lointaine, oiseaux le jour / grillons la nuit, scooter qui passe au loin de temps en temps,
 // ronronnement du ventilateur (suit sa vitesse). Effets : clic souris, interrupteur, froissement, coup sur la table,
@@ -13,6 +13,28 @@ let noise: AudioBuffer | null = null;
 let fanGain: GainNode | null = null, fanTone: GainNode | null = null, fanFilter: BiquadFilterNode | null = null;
 let rainGain: GainNode | null = null;
 let timers: number[] = [];
+// musique de fond : <audio> en streaming (pas de décodage complet en mémoire) branché sur le même master que les effets
+// (fondu, coupure, et audible sur iPhone en mode silencieux comme le reste) ; volume bas, et baissée un instant à chaque
+// effet pour qu'elle ne le couvre jamais
+const MUSIC_SRC = "/music/music-diorama.m4a";
+const MUSIC_VOL = 0.16; // la piste est mastérisée fort (≈ −17 dBFS RMS) : ≈ −33 dBFS dans le mix, sous la pluie
+let music: HTMLAudioElement | null = null, musicGain: GainNode | null = null;
+function startMusic() {
+  if (!ctx || !master || music) return;
+  music = new Audio(MUSIC_SRC);
+  music.loop = true; music.preload = "auto"; music.setAttribute("playsinline", "");
+  musicGain = ctx.createGain(); musicGain.gain.value = 0;
+  ctx.createMediaElementSource(music).connect(musicGain).connect(master);
+  musicGain.gain.setTargetAtTime(MUSIC_VOL, ctx.currentTime + 0.4, 1.6); // entrée lente
+}
+// baisse la musique pendant un effet (`hold` s) puis la remonte en douceur
+function duck(depth = 0.5, hold = 0.35) {
+  if (!ctx || !musicGain) return;
+  const t = ctx.currentTime, g = musicGain.gain;
+  g.cancelScheduledValues(t); g.setValueAtTime(g.value, t);
+  g.setTargetAtTime(MUSIC_VOL * depth, t, 0.04);
+  g.setTargetAtTime(MUSIC_VOL, t + hold, 0.5);
+}
 let raf = 0;
 
 export const SOUND_CHANGED = "sound-changed";
@@ -178,25 +200,27 @@ export async function setSound(on: boolean) {
       master.gain.value = 0;
       master.connect(ctx.destination);
       startAmbience();
+      startMusic();
     }
+    music?.play().catch(() => {}); // dans le geste (iOS), avant tout await
     await ctx.resume();
     master!.gain.setTargetAtTime(0.9, ctx.currentTime, 0.4); // fondu d'entrée
   } else if (ctx && master) {
     master.gain.setTargetAtTime(0, ctx.currentTime, 0.15);
     const c = ctx;
-    window.setTimeout(() => { if (!enabled) { c.suspend(); unlockEl?.pause(); } }, 600);
+    window.setTimeout(() => { if (!enabled) { c.suspend(); unlockEl?.pause(); music?.pause(); } }, 600);
   }
   try { localStorage.setItem("diorama-sound", on ? "1" : "0"); } catch {}
   window.dispatchEvent(new Event(SOUND_CHANGED));
 }
 
 // joue un effet seulement si le son est actif
-export function play(name: Exclude<keyof typeof sfx, "whoosh">) { if (enabled) sfx[name](); }
-export function playWhoosh(reverse = false) { if (enabled) sfx.whoosh(reverse); }
+export function play(name: Exclude<keyof typeof sfx, "whoosh">) { if (enabled) { duck(); sfx[name](); } }
+export function playWhoosh(reverse = false) { if (enabled) { duck(0.4, 1.4); sfx.whoosh(reverse); } }
 
 // iOS suspend le contexte quand l'onglet passe en arrière-plan (« interrupted ») : on le relance au retour
 if (typeof document !== "undefined") document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && enabled && ctx && ctx.state !== "running") { unlockEl?.play().catch(() => {}); ctx.resume().catch(() => {}); }
+  if (document.visibilityState === "visible" && enabled && ctx && ctx.state !== "running") { unlockEl?.play().catch(() => {}); music?.play().catch(() => {}); ctx.resume().catch(() => {}); }
 });
 
 export function stopSoundEngine() {
@@ -204,4 +228,5 @@ export function stopSoundEngine() {
   cancelAnimationFrame(raf);
   ctx?.close(); ctx = null; master = null; enabled = false;
   unlockEl?.pause();
+  music?.pause(); music = null; musicGain = null;
 }
