@@ -20,7 +20,7 @@ const DioramaScene = dynamic(() => import("./DioramaScene"), { ssr: false });
 
 // icône seule (sans pastille) : zone de clic de 40 px, teinte qui suit le jour / la nuit pour rester lisible
 const CONTACT_URL = "https://eliotlab.fr/contact";
-const ICON_BTN = "flex h-10 w-10 items-center justify-center opacity-70 transition hover:scale-110 hover:opacity-100";
+const ICON_BTN = "flex h-10 w-10 pointer-coarse:h-11 pointer-coarse:w-11 items-center justify-center opacity-70 transition hover:scale-110 hover:opacity-100";
 // icônes au trait, 22 px, épaisseur 1,5 (dessinées ici : pas de dépendance)
 const Svg = ({ children }: { children: React.ReactNode }) => (
   <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
@@ -89,7 +89,9 @@ export default function Diorama() {
     let wantSound = false;
     try { wantSound = localStorage.getItem("diorama-sound") === "1"; } catch {}
     const firstGesture = () => { if (wantSound) setSound(true); };
-    window.addEventListener("pointerdown", firstGesture, { once: true });
+    // iOS n'accorde l'audio qu'à la fin d'un toucher (touchend), pas au pointerdown
+    const gestureEvt = matchMedia("(pointer: coarse)").matches ? "touchend" : "pointerdown";
+    window.addEventListener(gestureEvt, firstGesture, { once: true });
     window.addEventListener("keydown", key);
 
     const st = ScrollTrigger.create({
@@ -109,7 +111,7 @@ export default function Diorama() {
       window.removeEventListener(CLOSE_SITE, closeSite);
       window.removeEventListener(SITE_FULL, siteFull);
       window.removeEventListener(SOUND_CHANGED, soundChanged);
-      window.removeEventListener("pointerdown", firstGesture);
+      window.removeEventListener(gestureEvt, firstGesture);
       stopSoundEngine();
       window.removeEventListener("keydown", key);
       notebook.open = false;
@@ -181,25 +183,28 @@ export default function Diorama() {
       </button>
 
       {/* souris saisie : rappel discret */}
-      <div className={`pointer-events-none fixed bottom-6 left-1/2 z-20 -translate-x-1/2 rounded-full border border-zinc-900/20 bg-[#eae6df]/80 px-4 py-2 font-mono text-xs uppercase tracking-wider text-zinc-900 backdrop-blur transition ${grabbed ? "opacity-100" : "opacity-0"}`}>
-        Souris en main — pointe l’écran pour l’utiliser · clic ailleurs pour la lâcher
+      <div className={`pointer-events-none fixed bottom-6 left-1/2 z-20 -translate-x-1/2 rounded-full border border-zinc-900/20 bg-[#eae6df]/80 px-4 py-2 font-mono text-xs uppercase tracking-wider text-zinc-900 backdrop-blur transition pointer-coarse:bottom-[max(1.5rem,env(safe-area-inset-bottom))] pointer-coarse:w-max pointer-coarse:max-w-[calc(100vw-32px)] pointer-coarse:text-center pointer-coarse:text-[11px] pointer-coarse:leading-relaxed ${grabbed ? "opacity-100" : "opacity-0"}`}>
+        <span className="pointer-coarse:hidden">Souris en main — pointe l’écran pour l’utiliser · clic ailleurs pour la lâcher</span>
+        {/* au doigt : la souris se pilote en touchant directement l'écran du MacBook */}
+        <span className="hidden pointer-coarse:inline">Glisse sur l’écran · lève pour cliquer<br />touche ailleurs pour lâcher la souris</span>
       </div>
 
       {/* site en direct : retour à la liste + ouverture dans un vrai onglet */}
-      <div className={`fixed right-6 top-6 z-20 flex gap-2 transition ${siteIdx >= 0 ? "opacity-100" : "pointer-events-none opacity-0"}`}>
+      {/* au doigt : en bas, dans la zone du pouce, sans masquer l'en-tête du site */}
+      <div className={`fixed right-6 top-6 z-20 flex gap-2 transition pointer-coarse:top-auto pointer-coarse:right-auto pointer-coarse:left-1/2 pointer-coarse:-translate-x-1/2 pointer-coarse:bottom-[max(1.25rem,env(safe-area-inset-bottom))] pointer-coarse:w-max ${siteIdx >= 0 ? "opacity-100" : "pointer-events-none opacity-0"}`}>
         {siteIdx >= 0 && (
           <a
             href={PROJECTS[siteIdx].href}
             target="_blank"
             rel="noopener"
-            className="rounded-full border border-zinc-900/30 bg-[#eae6df]/70 px-4 py-2 font-mono text-xs uppercase tracking-wider text-zinc-900 backdrop-blur transition hover:bg-zinc-900 hover:text-white"
+            className="rounded-full border border-zinc-900/30 bg-[#eae6df]/70 px-4 py-2 pointer-coarse:py-3 pointer-coarse:shadow-lg font-mono text-xs uppercase tracking-wider text-zinc-900 backdrop-blur transition hover:bg-zinc-900 hover:text-white"
           >
             Ouvrir {PROJECTS[siteIdx].name} ↗
           </a>
         )}
         <button
           onClick={() => window.dispatchEvent(new Event(CLOSE_SITE))}
-          className="rounded-full border border-zinc-900/30 bg-[#eae6df]/70 px-4 py-2 font-mono text-xs uppercase tracking-wider text-zinc-900 backdrop-blur transition hover:bg-zinc-900 hover:text-white"
+          className="rounded-full border border-zinc-900/30 bg-[#eae6df]/70 px-4 py-2 pointer-coarse:py-3 pointer-coarse:shadow-lg font-mono text-xs uppercase tracking-wider text-zinc-900 backdrop-blur transition hover:bg-zinc-900 hover:text-white"
         >
           Retour ✕
         </button>

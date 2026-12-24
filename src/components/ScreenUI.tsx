@@ -78,7 +78,9 @@ function makeCursorTexture() {
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
-const SCREEN_W = 0.286, SCREEN_H = 0.186, CURSOR = 0.011; // flèche ≈ 40 px sur une dalle de 1280 px
+const COARSE = typeof window !== "undefined" && matchMedia("(pointer: coarse)").matches;
+// flèche ≈ 40 px sur une dalle de 1280 px ; au doigt (petit écran) un peu plus grande pour rester visible
+const SCREEN_W = 0.286, SCREEN_H = 0.186, CURSOR = COARSE ? 0.017 : 0.011;
 
 export default function ScreenUI() {
   const cursorRef = useRef<THREE.Mesh>(null);
@@ -144,7 +146,8 @@ export default function ScreenUI() {
     return () => window.removeEventListener(DESK_CLICK, click);
   }, []);
 
-  const onMove = (e: ThreeEvent<PointerEvent>) => { if (deskCursor.grabbed) return; e.stopPropagation(); realHover.current = true; setHover(e.uv ? rowAt(e.uv.y) : -1); };
+  // survol réel : souris uniquement (au doigt, un « survol » resterait bloqué et masquerait la flèche de la souris du bureau)
+  const onMove = (e: ThreeEvent<PointerEvent>) => { if (deskCursor.grabbed || e.nativeEvent.pointerType !== "mouse") return; e.stopPropagation(); realHover.current = true; setHover(e.uv ? rowAt(e.uv.y) : -1); };
   const tap = useTap((e) => {
     if (deskCursor.grabbed) return; // la souris du bureau gère le clic (DESK_CLICK)
     const i = e.uv ? rowAt(e.uv.y) : -1;

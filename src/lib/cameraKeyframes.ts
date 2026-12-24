@@ -21,12 +21,14 @@ export const KEYFRAMES: Keyframe[] = [
 // Portrait (téléphone) : la table (1,24 m) ne tient pas en largeur sans rendre les objets minuscules → parcours vertical
 // dédié, plans plus plongeants et champ plus large (vfov 55–62 ≈ hfov 28–32° sur un écran 9:19,5).
 const S_NORMAL = v(0, 0.309, 0.951);
+const P_INTRO_TARGET = v(0, 0.075, -0.2);
 export const KEYFRAMES_PORTRAIT: Keyframe[] = [
-  { t: 0, pos: SCREEN_CENTER.clone().addScaledVector(S_NORMAL, 0.56), target: SCREEN_CENTER, fov: 58 },   // écran pleine largeur
-  { t: 0.25, pos: SCREEN_CENTER.clone().addScaledVector(S_NORMAL, 0.56), target: SCREEN_CENTER, fov: 58 },
+  // écran pleine largeur, visée un peu sous l'écran : il remonte vers le haut du cadre (plus de vide en haut, le bol respire)
+  { t: 0, pos: SCREEN_CENTER.clone().addScaledVector(S_NORMAL, 0.56), target: P_INTRO_TARGET, fov: 58 },
+  { t: 0.25, pos: SCREEN_CENTER.clone().addScaledVector(S_NORMAL, 0.56), target: P_INTRO_TARGET, fov: 58 },
   { t: 0.55, pos: v(0.09, 0.74, 0.44), target: v(0.09, 0.0, -0.05), fov: 58 },                          // groupe central vu de haut (cadré serré : il remplit l'écran)
   { t: 0.66, pos: v(-0.3, 0.62, 0.3), target: v(-0.3, 0.0, -0.18), fov: 56 },                            // carnet + figurine
-  { t: 0.8, pos: v(0.33, 0.66, 0.24), target: v(0.33, 0.04, -0.24), fov: 56 },                            // bouteille, ventilateur, PQ
+  { t: 0.8, pos: v(0.37, 0.72, 0.27), target: v(0.36, 0.04, -0.24), fov: 56 },                            // bouteille, ventilateur, PQ
   // fin = chapitre « projets » : MacBook au centre, assez près pour que la liste de l'écran se lise et se touche du doigt
   // (la table entière rendait les lignes minuscules) ; bol, chips et bouteille restent dans le cadre
   { t: 0.95, pos: v(0.07, 0.64, 0.45), target: v(0.06, 0.05, -0.12), fov: 58 },

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { DESK_CLICK, GRAB_CHANGED, deskCursor, notebook, scroll, site } from "@/lib/scroll";
 import { useTap } from "@/lib/useTap";
@@ -24,6 +24,13 @@ const SCREEN_W = 0.286, SCREEN_H = 0.186;
 const screenPlane = new THREE.Plane().setFromNormalAndCoplanarPoint(SCREEN_N, SCREEN_C);
 const hit = new THREE.Vector3();
 const ACTIVE_FROM = 0.25; // saisissable une fois passé derrière l'écran
+// Tactile (pas de survol) : une fois la souris prise, le doigt posé sur l'écran du MacBook pilote directement la flèche
+// (et la souris du bureau en miroir), la ligne sous le doigt s'allume, et lever le doigt = clic. Le défilement est bloqué
+// tant que le doigt est sur l'écran ; toucher ailleurs relâche la souris. Desktop : inchangé.
+const TOUCH_MARGIN = 0.06; // tolérance hors de la dalle au posé du doigt (fraction de l'écran)
+const ndc = new THREE.Vector2();
+const touchRay = new THREE.Raycaster();
+const vibrate = (ms: number) => { try { navigator.vibrate?.(ms); } catch {} }; // Android : petit retour haptique
 
 export function Mouse({
   position = [0.95, 0, 0.24],
@@ -45,10 +52,30 @@ export function Mouse({
   const offset = useRef({ x: 0, z: 0 }); // décalage courant depuis `position` (conservé quand on la lâche)
   const onScreen = useRef(false);
   const suppressTap = useRef(false); // le pointerdown qui relâche ne doit pas re-saisir au pointerup
+  const touchMode = useRef(false); // dernière saisie au doigt : la position vient des touchers, pas du survol
+  const touching = useRef(false); // doigt posé sur l'écran du MacBook
+  const { camera, gl } = useThree();
+  // point de l'écran du MacBook sous (cx, cy) en coordonnées (u, v), avec une marge de tolérance ; null si hors
+  const screenUV = (cx: number, cy: number, margin: number) => {
+    const r = gl.domElement.getBoundingClientRect();
+    ndc.set(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
+    touchRay.setFromCamera(ndc, camera);
+    if (!touchRay.ray.intersectPlane(screenPlane, hit)) return null;
+    hit.sub(SCREEN_C);
+    const u = 0.5 + hit.x / SCREEN_W, v = 0.5 + hit.dot(SCREEN_UP) / SCREEN_H;
+    if (u < -margin || u > 1 + margin || v < -margin || v > 1 + margin) return null;
+    return [THREE.MathUtils.clamp(u, 0, 1), THREE.MathUtils.clamp(v, 0, 1)] as const;
+  };
+  const moveTo = (u: number, v: number) => {
+    deskCursor.u = u; deskCursor.v = v;
+    offset.current.x = (u - 0.5) * 2 * RANGE_X;
+    offset.current.z = -(v - 0.5) * 2 * RANGE_Z;
+  };
   const setGrab = (on: boolean) => {
     if (deskCursor.grabbed === on) return;
     deskCursor.grabbed = on;
-    if (!on) { deskCursor.active = false; onScreen.current = false; }
+    if (on) vibrate(10);
+    if (!on) { deskCursor.active = false; onScreen.current = false; touching.current = false; }
     document.body.style.cursor = on ? "" : hovered.current ? "pointer" : "";
     window.dispatchEvent(new Event(GRAB_CHANGED));
     play("click");
@@ -58,30 +85,67 @@ export function Mouse({
     if (suppressTap.current) { suppressTap.current = false; return; }
     if (scroll.progress < ACTIVE_FROM || notebook.open || site.index >= 0) return;
     e.stopPropagation();
-    if (!deskCursor.grabbed) setGrab(true);
+    if (!deskCursor.grabbed) {
+      touchMode.current = e.nativeEvent.pointerType !== "mouse";
+      setGrab(true);
+      // au doigt : la flèche apparaît tout de suite au centre de l'écran, pour montrer ce que pilote la souris
+      if (touchMode.current && laptop.c < 0.01) { moveTo(0.5, 0.5); deskCursor.active = true; }
+    }
   });
+  const click = () => {
+    press.current = 1;
+    play("click");
+    vibrate(6);
+    requestAnimationFrame(() => { if (deskCursor.active) window.dispatchEvent(new Event(DESK_CLICK)); });
+  };
 
   useEffect(() => {
     // saisie : clic avec le curseur sur l'écran = clic de la souris du bureau ; clic ailleurs (vide, objet, souris) = la lâcher
-    const down = () => {
+    const down = (e: PointerEvent) => {
       if (!deskCursor.grabbed) return;
-      if (deskCursor.active) {
-        press.current = 1;
-        play("click");
-        requestAnimationFrame(() => { if (deskCursor.active) window.dispatchEvent(new Event(DESK_CLICK)); });
-      } else {
+      if (e.pointerType !== "mouse") {
+        // doigt : posé sur l'écran → la flèche s'y place (le clic viendra au lever) ; ailleurs → relâche
+        touchMode.current = true;
+        const uv = laptop.c < 0.01 ? screenUV(e.clientX, e.clientY, TOUCH_MARGIN) : null;
+        if (uv) { touching.current = true; moveTo(uv[0], uv[1]); deskCursor.active = true; }
+        else { suppressTap.current = true; setGrab(false); }
+        return;
+      }
+      touchMode.current = false;
+      if (deskCursor.active) click();
+      else {
         suppressTap.current = true;
         setGrab(false);
       }
     };
-    const up = () => requestAnimationFrame(() => { suppressTap.current = false; });
+    const move = (e: PointerEvent) => {
+      if (!touching.current) return;
+      const uv = screenUV(e.clientX, e.clientY, 1); // le doigt peut déborder : la flèche reste collée au bord
+      if (uv) moveTo(uv[0], uv[1]);
+    };
+    const up = (e: PointerEvent) => {
+      if (touching.current) {
+        touching.current = false;
+        // lever le doigt sur l'écran = clic ; s'il a glissé hors de l'écran, pas de clic
+        if (e.type === "pointerup" && screenUV(e.clientX, e.clientY, 0.02)) click();
+      }
+      requestAnimationFrame(() => { suppressTap.current = false; });
+    };
+    // doigt sur l'écran : pas de défilement de la page (sinon la scène part pendant qu'on vise)
+    const noScroll = (e: TouchEvent) => { if (touching.current) e.preventDefault(); };
     const key = (e: KeyboardEvent) => e.key === "Escape" && setGrab(false);
     window.addEventListener("pointerdown", down, true);
+    window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    window.addEventListener("touchmove", noScroll, { passive: false });
     window.addEventListener("keydown", key);
     return () => {
       window.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      window.removeEventListener("touchmove", noScroll);
       window.removeEventListener("keydown", key);
       setGrab(false);
     };
@@ -96,7 +160,10 @@ export function Mouse({
     const active = deskCursor.grabbed && available;
     // le vrai curseur est-il sur la dalle de l'écran ? (rayon caméra → plan de l'écran → coordonnées u, v)
     let over = false;
-    if (active && laptop.c < 0.01) { // écran rabattu : rien à viser
+    if (touchMode.current) {
+      // tactile : la flèche reste là où le doigt l'a laissée (comme une vraie souris posée)
+      over = active && laptop.c < 0.01 && (touching.current || onScreen.current || deskCursor.active);
+    } else if (active && laptop.c < 0.01) { // écran rabattu : rien à viser
       state.raycaster.setFromCamera(state.pointer, state.camera);
       if (state.raycaster.ray.intersectPlane(screenPlane, hit)) {
         hit.sub(SCREEN_C);
@@ -112,7 +179,7 @@ export function Mouse({
     }
     if (over !== onScreen.current) {
       onScreen.current = over;
-      document.body.style.cursor = over ? "none" : ""; // sur l'écran, la flèche dessinée remplace le vrai curseur
+      if (!touchMode.current) document.body.style.cursor = over ? "none" : ""; // sur l'écran, la flèche dessinée remplace le vrai curseur
     }
     deskCursor.active = active && over;
     const k = 1 - Math.exp(-delta * 70); // quasi instantané (≈ 0,6 par image à 60 i/s)

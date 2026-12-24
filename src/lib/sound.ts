@@ -16,6 +16,28 @@ let timers: number[] = [];
 let raf = 0;
 
 export const SOUND_CHANGED = "sound-changed";
+
+// iPhone / iPad : le Web Audio est rangé par défaut dans la catégorie « ambient », que le bouton silencieux coupe → sur la
+// plupart des iPhone (en mode silencieux) on n'entendait rien. On le passe en « playback » (Safari 16.4+) ; pour les iOS
+// plus anciens, un <audio> muet joué dans le geste fait basculer la page dans la même catégorie.
+const IOS = typeof navigator !== "undefined" && (/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
+let unlockEl: HTMLAudioElement | null = null;
+function silentWav() {
+  const n = 800, b = new ArrayBuffer(44 + n), v = new DataView(b), w = (o: number, t: string) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, "RIFF"); v.setUint32(4, 36 + n, true); w(8, "WAVE"); w(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); w(36, "data"); v.setUint32(40, n, true);
+  for (let i = 0; i < n; i++) v.setUint8(44 + i, 128); // 8 bits non signé : 128 = silence
+  return URL.createObjectURL(new Blob([b], { type: "audio/wav" }));
+}
+function unlockIOS() {
+  if (!IOS) return;
+  try { const s = (navigator as Navigator & { audioSession?: { type: string } }).audioSession; if (s) s.type = "playback"; } catch {}
+  if (!unlockEl) {
+    unlockEl = document.createElement("audio");
+    unlockEl.src = silentWav(); unlockEl.loop = true; unlockEl.setAttribute("playsinline", ""); unlockEl.setAttribute("x-webkit-airplay", "deny");
+  }
+  unlockEl.play().catch(() => {});
+}
 export const isSoundOn = () => enabled;
 
 function noiseBuffer(c: AudioContext) {
@@ -148,6 +170,7 @@ export async function setSound(on: boolean) {
   if (on === enabled) return;
   enabled = on;
   if (on) {
+    unlockIOS(); // dans le geste, avant la création du contexte
     if (!ctx) {
       ctx = new AudioContext();
       noise = noiseBuffer(ctx);
@@ -161,7 +184,7 @@ export async function setSound(on: boolean) {
   } else if (ctx && master) {
     master.gain.setTargetAtTime(0, ctx.currentTime, 0.15);
     const c = ctx;
-    window.setTimeout(() => { if (!enabled) c.suspend(); }, 600);
+    window.setTimeout(() => { if (!enabled) { c.suspend(); unlockEl?.pause(); } }, 600);
   }
   try { localStorage.setItem("diorama-sound", on ? "1" : "0"); } catch {}
   window.dispatchEvent(new Event(SOUND_CHANGED));
@@ -171,8 +194,14 @@ export async function setSound(on: boolean) {
 export function play(name: Exclude<keyof typeof sfx, "whoosh">) { if (enabled) sfx[name](); }
 export function playWhoosh(reverse = false) { if (enabled) sfx.whoosh(reverse); }
 
+// iOS suspend le contexte quand l'onglet passe en arrière-plan (« interrupted ») : on le relance au retour
+if (typeof document !== "undefined") document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && enabled && ctx && ctx.state !== "running") { unlockEl?.play().catch(() => {}); ctx.resume().catch(() => {}); }
+});
+
 export function stopSoundEngine() {
   timers.forEach(clearTimeout); timers = [];
   cancelAnimationFrame(raf);
   ctx?.close(); ctx = null; master = null; enabled = false;
+  unlockEl?.pause();
 }
